@@ -13,7 +13,9 @@ and Ragnarok begins.
 
 <sub>Recorded from the cartridge in VICE, played by the test robot.</sub>
 
-**Play:** open [`dist/jotun-pinball-bx3d.crt`](dist/jotun-pinball-bx3d.crt) in VICE, or `make run`. On real hardware it needs an EasyFlash-compatible
+**Download:** the cartridge is in the [latest release](https://github.com/whatsthefrequency/pinball-64/releases/latest).
+
+**Play:** open `jotun-pinball-bx3d.crt` in VICE, or `make run`. On real hardware it needs an EasyFlash-compatible
 cartridge. So far it has only been tried in VICE.
 
 ## Controls
