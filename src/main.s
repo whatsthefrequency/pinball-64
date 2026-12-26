@@ -1,0 +1,242 @@
+; ---------------------------------------------------------------------------
+; Pinball - a table in 3D and a camera that follows the ball (PAL C64, EasyFlash)
+;
+; The camera can be in 40 places along the table and 7 to the side. Every one has a picture in the cartridge,
+; made of one set of characters for the near and one for the far half. The ball and the flippers are sprites.
+;
+; Memory   $0400 variables   $0800 code and tables
+;          $4000 screen 0   $4400 screen 1   $4800 the flippers, 3 x 4   $4e00 the ball   $6000 four 256-character sets, one per screen band
+;          $c000-$ffff the same again, for the pictures of the far half of the table
+;          $8000/$a000 cartridge ROM
+;
+; The interrupt runs the game 50 times a second: it reads the joystick, moves the flippers, the ball and the camera,
+; and places the sprites for the picture that is on screen. This main program only draws the next picture, 25 a second:
+;   1. characters  to the hidden screen, any time
+;   2. colours     to colour RAM in the beam's wake; meanwhile the interrupt flips the screens
+; ---------------------------------------------------------------------------
+.include "data.inc"
+OTHER = $80                     ; between the pages of the two
+
+LINE_FLIP  = 251
+COLOR_FROM = 120                ; the colours are written from between these lines
+COLOR_TO   = 150                ; later, and a frame with many flippers' shapes to load lets the beam win
+FLIPPERS   = $4800              ; 12 slots of 2 sprites: 3 for each flipper. One is on screen, one may be being loaded, one is free
+FLIP_SHAPE = (FLIPPERS - $4000) / 64
+BALL_SHAPE = $38
+NONE       = $ff
+
+.segment "ZEROPAGE"
+.include "vars.s"
+tmp:        .res 1              ; only for the main program
+drawn_from: .res 1
+drawn_to:   .res 1
+m_ptr:      .res 2
+m_shape:    .res 1
+m_pose:     .res 1
+m_k:        .res 1
+
+.segment "CODE"
+start:  jmp init
+
+.include "irq.s"
+.include "draw.s"
+.include "physics.s"
+.include "sound.s"
+.include "game.s"
+.include "goals.s"
+
+; ---------------------------------------------------------------------------
+init:   sei
+        ldx #0                  ; clear our variables
+        txa
+:       sta $0400,x
+        inx
+        bne :-
+        ldx #zp_end - irq_tmp
+:       sta irq_tmp-1,x
+        dex
+        bne :-
+        lda #$7f
+        sta $dc0d
+        sta $dd0d
+        lda $dc0d
+        lda $dd0d
+        lda #0
+        sta $dc02
+        sta $dc03
+        sta $d020
+        sta $d021
+        lda #$0b
+        sta $d011               ; screen off while we set up
+        jsr sync_timer
+        lda #BALLS              ; the ball
+        ldx #BALL_PAGES
+        ldy #$4e
+        jsr load
+        lda #CHARS
+        ldx #32
+        ldy #$60
+        jsr load
+        lda #CHARS+1            ; this goes to the RAM under the KERNAL
+        ldx #32
+        ldy #$e0
+        jsr load
+        lda #$34                ; the ball again, to the RAM under the VIC
+        sta $01
+        ldx #BALL_PAGES
+        ldy #0
+@page:  lda $4e00,y
+@to:    sta $4e00 + OTHER * 256,y
+        iny
+        bne @page
+        inc @page+2
+        inc @to+2
+        dex
+        bne @page
+        lda #$37
+        sta $01
+        lda #2                  ; VIC bank 1
+        sta $dd00
+        lda #$18
+        sta $d016
+        lda #SHARED_1
+        sta $d022
+        lda #SHARED_2
+        sta $d023
+        ldx #0                  ; the rows of the score: black, white characters
+:       lda #0
+        ALL_SCREENS $4000, x
+        lda #1
+        sta $d800,x
+        inx
+        cpx #80
+        bne :-
+        lda #%01111000          ; the flippers have several colours
+        sta $d01c
+        lda #BLADE_1
+        sta $d025
+        lda #BLADE_2
+        sta $d026
+        ldx #7
+:       lda sprite_colour,x
+        sta $d027,x
+        lda sprite_shape,x
+        ALL_SCREENS $43f8, x
+        dex
+        bpl :-
+        lda #NONE
+        sta v_i                 ; nothing on screen yet
+        sta last_i
+        lda #$10
+        sta v_scr
+        ldx #11                 ; the flippers' slots are empty
+        lda #NONE
+        sta loading
+:       sta slot_shape,x
+        pha
+        lda #62
+        sta slot_rows,x
+        sta slot_rows+12,x
+        pla
+        dex
+        bpl :-
+        jsr physics_init
+        jsr sound_init
+        jsr game_init
+        lda #<irq_flip
+        sta $0314
+        lda #>irq_flip
+        sta $0315
+        lda #LINE_FLIP
+        sta $d012
+        lda #1
+        sta $d01a
+        sta $d019
+        cli
+
+; ---------------------------------------------------------------------------
+loop:   lda frames              ; both read in the same frame
+        ldx w_i
+        ldy w_j
+        cmp frames
+        bne loop
+        cpx v_i
+        bne @draw
+        cpy v_j
+        bne @draw
+        lda lamp_dirty          ; the same picture, but a lamp has changed
+        beq loop
+        lda #0
+        sta lamp_dirty
+        jsr lamps_0
+        jsr lamps_1
+        jsr lamps_2
+        jsr lamps_3
+        jmp loop
+@draw:  stx n_i
+        sty n_j
+        jsr find_picture
+        ldx n_i
+        lda v_scr               ; the other screen
+        eor #$10
+        sta n_scr
+        lsr
+        lsr
+        ora #$40
+        cpx #HALF
+        bcc :+
+        ora #OTHER
+:       sta dst_base
+        jsr draw_screen
+        lda bank
+        pha
+        jsr preload_flippers
+        pla                     ; back to the picture, for its colours
+        sta bank
+        sta $de00
+@beam:  lda $d011
+        bmi @beam
+        lda $d012
+        cmp #COLOR_FROM
+        bcc @beam
+        cmp #COLOR_TO
+        bcs @beam
+        lda #1
+        sta flip_req
+        sta painting            ; the interrupt puts off what can wait
+        jsr draw_colors
+        lda #0
+        sta painting
+:       lda flip_req
+        bne :-
+        lda $d011               ; the first picture switches the screen on
+        ora #$10
+        and #$7f
+        sta $d011
+        jmp loop
+
+; X pages of chunk A -> page Y
+load:   sty @d+2
+        ldy #$80
+        lsr
+        bcc :+
+        ldy #$a0
+:       sty @s+2
+        sta bank
+        sta $de00
+        ldy #0
+@s:     lda $8000,y
+@d:     sta $4000,y
+        iny
+        bne @s
+        inc @s+2
+        inc @d+2
+        dex
+        bne @s
+        rts
+
+sprite_colour: .byte 1, 11, 15, BLADE_OWN, BLADE_OWN, BLADE_OWN, BLADE_OWN, 0
+sprite_shape:  .byte BALL_SHAPE, BALL_SHAPE+1, BALL_SHAPE+2, 0, 0, 0, 0, BALL_SHAPE+3
+
+.segment "ZEROPAGE"
+zp_end:

@@ -1,0 +1,141 @@
+"""The table, the camera and the numbers that the renderer, the physics and the game agree on.
+
+Table: x 0..128 from left to right, y 0..256 from the far end to the drain, one unit = one cell of the bounce map.
+A real table is 51 x 107 cm, so a unit is 4 mm.
+"""
+import math, pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build"
+BALL = 3.6                                        # radius of the ball
+
+# ------------------------------------------------------------------ the table. Everything the ball can hit
+LEFT, RIGHT, TOP, CORNER = 3, 125, 4, 44          # the outer wall: round corners at the far end
+MIDDLE = 58                                       # of the part between the outer wall and the lane where the ball starts
+WALL, BUMPER, SLING, GATE = range(4)              # what it is made of
+mirror = lambda p: (2 * MIDDLE - p[0], p[1])
+MOUTH = (49, 69)                                  # Jotun's mouth: here the far wall is open, and MOUTH_DEEP further away
+MOUTH_DEEP = 4
+HAMMER, HAMMER_R = (50, 124), 6.5                 # Thor's hammer on its rock
+BUMPERS = [(29, 59), (49, 46), (42, 82)]; BUMPER_R = 7.5
+APRON = [(LEFT, 214), (46, 245)]
+ISLAND = [(82.5, 90), (100, 90), (100, 62), (88, 50), (69.5, 62)]     # the rock that carries the bridge, right of it and behind it
+
+
+def shapes():
+    """-> [(points, radius, material, height)]: 1 point = a disc, 2 = a bar with round ends, 3 = a triangle with round corners"""
+    s = [([(114.5, 62), (114.5, 256)], 1.5, WALL, 5),                   # between the table and the starting lane
+         ([(114.5, 61), (126, 47)], 1, GATE, 0),                        # closed when the ball has come through
+         ([(120.5, 247)], 6, WALL, 0)]                                  # the plunger, under the ball
+    for m in (lambda p: p, mirror):
+        s += [([m((14.5, 178)), m((14.5, 201))], 1.4, WALL, 4), ([m((14.5, 201)), m((34.5, 219))], 1.4, WALL, 4),      # down to the flipper
+              ([m(APRON[0]), m(APRON[1])], 1.2, WALL, 5), ([m(APRON[1]), m((46, 262))], 1.2, WALL, 0),               # what is lost at the side rolls down here, under the flipper to the hole in the middle
+              ([m((27, 172)), m((27, 192)), m((40, 204))], 1.4, SLING, 5),
+              ([m((16, 72)), m((16, 104))], 1.4, WALL, 5),              # a lane up the side ...
+              ([m((3.5, 114)), m((3.5, 126)), m((9.5, 124.5))], .8, WALL, 7)]       # ... and what falls down it is sent to the middle
+    s += [([c], BUMPER_R, BUMPER, 8) for c in BUMPERS] + [([HAMMER], HAMMER_R, WALL, 0)]
+    s += [([(63.5, 104), (69.5, 90)], 1.2, WALL, 5), ([(86.5, 94), (82.5, 88)], 1.2, WALL, 5), ([(69.5, 90), (69.5, 62)], 1.2, WALL, 0)]                            # the bridge's left side
+    s += [([a, b], 1.2, WALL, 0) for a, b in zip(ISLAND, ISLAND[1:])] + [([(82.5, 90), (82.5, 66)], 1.2, WALL, 0)]
+    return s
+
+
+# Three rune stones at each side
+STONES = [(x, y) for x in (LEFT, 113) for y in (131, 145, 159)]
+STONE_LONG, STONE_DEEP = 11, 2.5
+
+# ------------------------------------------------------------------ the bridge: in at the middle, up, over the lane on the right, and down to the right flipper
+BRIDGE = [(76, 88, 0), (76, 77, 4), (76, 68, 8), (79, 59, 11), (88, 52, 13), (100, 50, 13.5), (113, 53, 13.5), (123.5, 63, 13.5), (129, 78, 13.5), (129.5, 100, 13), (129.5, 124, 12), (129.5, 148, 10.5), (127, 163, 10), (117, 171, 9.5), (106, 172.5, 8), (97.5, 176, 5.5), (95.5, 184, 0)]
+BRIDGE_IN = (70, 82, 88)                          # caught between these x, above this y
+
+
+def bridge(n):
+    """n + 1 points along it at even distances, its length"""
+    p = [spline(i / 600, BRIDGE) for i in range(601)]; run = [0]
+    for a, b in zip(p, p[1:]): run.append(run[-1] + math.dist(a, b))
+    out = []; k = 0
+    for i in range(n + 1):
+        want = run[-1] * i / n
+        while k < 599 and run[k + 1] < want: k += 1
+        f = min(1, (want - run[k]) / (run[k + 1] - run[k])); out.append([u + (v - u) * f for u, v in zip(p[k], p[k + 1])])
+    return out, run[-1]
+
+
+# ------------------------------------------------------------------ the lamps in the floor: outline, colour when it is off and on (0..7, not one of SHARED)
+SHIELD, SHIELD_R = (58, 167), 20
+polar = lambda c, r, a: (c[0] + r * math.cos(math.radians(a)), c[1] + r * math.sin(math.radians(a)))
+disc = lambda c, r, n=24: [polar(c, r, 360 * i / n) for i in range(n)]
+arrow = lambda x, y, w, h: [(x, y - h / 2), (x + w / 2, y + h * .1), (x + w * .24, y + h * .1), (x + w * .24, y + h / 2), (x - w * .24, y + h / 2), (x - w * .24, y + h * .1), (x - w / 2, y + h * .1)]
+LAMPS = [([(x + s * 3.5, y), (x + s * 12.5, y - 4.5), (x + s * 12.5, y + 4.5)], 2, 7) for x, y in STONES for s in [1 if x == LEFT else -1]]    # 0-5 the runes
+LAMPS += [(arrow(76, y, 8, 9), 2, 7) for y in (121, 110.5, 100)]                              # 6-8 the bridge
+LAMPS += [(disc(polar(HAMMER, 13, a), 3.6, 14), 4, 1) for a in (145, 90, 35)]   # 9-11 the hammer
+LAMPS += [(arrow(59, 27, 11, 13), 2, 7)]                                                                # 12 the mouth
+LAMPS += [(disc(polar(SHIELD, 11, a), 5, 14), 4, 7) for a in (225, 315, 135, 45)]   # 13-16 the shield: runes, bridge, hammer, giant
+LAMPS += [(disc((MIDDLE, 233), 5.5, 14), 2, 7)]                                                          # 17 the ball is saved
+
+# The left flipper; the right one is its mirror image, and another pair further up is the same. Angles in degrees below level
+UP_PIVOT = (16, 107)
+PIVOT, LONG, BASE_R, TIP_R, REST, UP = (37, 222), 17, 3.0, 1.8, 28, -24
+POSES, STEPS = 12, 4                              # positions of a flipper; small steps a frame. One position a step
+SHOWN = (0, 4, 8, 11)                             # the positions that are drawn
+angle = lambda pose: math.radians(REST + (UP - REST) * pose / (POSES - 1))
+START = (120.5, 237.4)
+
+# ------------------------------------------------------------------ the camera
+ALONG, ASIDE = 40, 7
+WIDE, HIGH, F, SQUEEZE = 320, 184, 300, .9365     # the picture: 23 rows below the score. F: pixels at distance 1. A C64 pixel's width / height
+SIDE = 3.0                                        # units between the places sideways
+FLIPPER_PLACES, UP_PLACES = 13, 31                # from the first ones along, the lower and the upper flippers can be seen
+THIRDS = (1, 3, 5)                                # places aside that the flippers are drawn for: from the ones next to them they look the same
+
+
+def spline(t, keys):
+    t *= len(keys) - 1; i = min(int(t), len(keys) - 2); f = t - i; p = [keys[min(max(i + d, 0), len(keys) - 1)] for d in (-1, 0, 1, 2)]
+    return [.5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f ** 3) for a, b, c, d in zip(*p)]
+
+
+# from the flippers to the giant: y it looks at, distance to there, degrees down
+CAMERA = [(202, 136, 38), (166, 158, 38), (122, 150, 37), (78, 128, 32), (30, 124, 23)]
+
+
+def camera(i, j):
+    """-> place of the camera x, y, z (z up, y as on the table), its tilt in radians"""
+    aim, far, down = spline(i / (ALONG - 1), CAMERA); a = math.radians(down)
+    return 64 + (j - ASIDE // 2) * SIDE, aim + far * math.cos(a), far * math.sin(a), a
+
+
+def pairs(): return (("up", UP_PIVOT, UP_PLACES), ("low", PIVOT, FLIPPER_PLACES))
+
+
+def seen(i, j, x, y, z=0):
+    """Where a point is in picture i, j -> x, y in pixels, pixels a unit"""
+    cx, cy, cz, a = camera(i, j); ahead, up = cy - y, z - cz
+    deep = ahead * math.cos(a) - up * math.sin(a); s = F / deep
+    return WIDE / 2 + (x - cx) * s, HIGH / 2 - (up * math.cos(a) + ahead * math.sin(a)) * s * SQUEEZE, s
+
+
+# Where the ball's middle is when it hits a rune stone, and last the hammer: x from, to, y from, to
+def targets():
+    face = STONE_DEEP + BALL + 1.4; end = {131: (-10, 7), 145: (-7, 7), 159: (-7, 10)}; near = HAMMER_R + BALL + 1.4
+    return [((LEFT, LEFT + face) if x == LEFT else (x - face, x)) + (y + end[y][0], y + end[y][1]) for x, y in STONES] + [(HAMMER[0] - near, HAMMER[0] + near, HAMMER[1] - near, HAMMER[1] + near)]
+
+
+# Where the ball is seen behind something that is higher: x from, to, y from, to. The floor there has to be blue or black
+BEHIND = [(42, 58, 98, 119), (84, 124, 22, 46)]
+MOUTH_AT = ((MOUTH[0] + MOUTH[1]) / 2, 14)        # it spits the ball out here
+EYES = [(49, -14, 21), (69, -14, 21)]
+
+LETTER = 196                                      # in the first band, the letters and digits start at this character
+LAMP_CELLS = 56                                   # a picture has room for so many characters with lamps
+# Next to the score: two lines of 14 letters. The first four say what is still to be done, in the order of the shield's lamps
+MESSAGES = dict(HINT="HIT THE SIX/RUNE STONES", HINT_BRIDGE="SHOOT THE/RAINBOW BRIDGE", HINT_HAMMER="STRIKE THORS/HAMMER", HINT_GIANT="FEED THE GIANT/THE BALL",
+                RUNES="ALL RUNES LIT!", CROSSED="BRIDGE CROSSED", BRIDGE="THE BRIDGE/IS YOURS!", THUNDER="THUNDER!", HAMMER="THE HAMMER/IS YOURS!", EATEN="SWALLOWED!", RAGNAROK="RAGNAROK!/FIVE TIMES ALL",
+                SAVED="BALL SAVED/SHOOT AGAIN", TILT="T I L T/JOTUN IS AWAKE", OVER="GAME OVER/SPACE TO PLAY", START="HOLD SPACE/AND LET GO", GROWL="JOTUN GROWLS/STOP NUDGING")
+
+HALF = ALONG // 2                                 # the near and the far half of the pictures have characters of their own
+SHARED = [0, 6, 8]                                # the three colours of the whole picture: black, the blue floor, orange
+
+
+if __name__ == "__main__":
+    for i in range(0, ALONG, 4):
+        c = camera(i, 3); rows = [y for y in range(-60, 257) if 0 <= seen(i, 3, 64, y)[1] < HIGH]
+        print(i, [round(v, 1) for v in c], "sees y", rows[0], "to", rows[-1], "scale", *(round(seen(i, 3, 64, y)[2], 2) for y in (rows[0], rows[-1])), "flipper", round(seen(i, 3, 36, 222)[2], 2), round(seen(i, 3, 64, 215)[1]))
