@@ -143,9 +143,9 @@ show_lamps:
         sta lamp_new,x
         dex
         bpl :-
-        lda state
+        lda state               ; nobody plays
         cmp #OVER
-        beq @chase
+        bcs @chase
         lda fury
         ora fury+1
         beq @each

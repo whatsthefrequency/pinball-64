@@ -1,9 +1,11 @@
-# Pinball 64
+# Jotun Pinball BX3D
 
 3D pinball on a stock PAL Commodore 64, with a camera that glides and zooms after the ball. It runs from a 1 MB EasyFlash cartridge.
 
 The giant Jotun has stolen Thor's hammer. Light the runes, cross the rainbow bridge, strike the hammer and feed the giant,
 and Ragnarok begins.
+
+![The title screen: the camera sails over the table, with the name of the game in front](docs/title.gif)
 
 ![The launch, the first rune and a shot at the rainbow bridge](docs/launch.gif)
 
@@ -11,10 +13,8 @@ and Ragnarok begins.
 
 <sub>Recorded from the cartridge in VICE, played by the test robot.</sub>
 
-**Play:** open [`dist/pinball.crt`](dist/pinball.crt) in VICE, or `make run`. On real hardware it needs an EasyFlash-compatible
+**Play:** open [`dist/jotun-pinball-bx3d.crt`](dist/jotun-pinball-bx3d.crt) in VICE, or `make run`. On real hardware it needs an EasyFlash-compatible
 cartridge. So far it has only been tried in VICE.
-
-It is a work in progress: there is no title screen or high scores yet.
 
 ## Controls
 
@@ -40,6 +40,9 @@ Four flippers, three bumpers, slingshots, and four goals. The lamps in the shiel
 | Giant | shoot the ball into Jotun's mouth |
 
 With all four done it is Ragnarok: for 40 seconds everything scores five times as much. You have three balls, and one that is lost in the first seconds is given back.
+
+The three best scores are shown on the title screen with their players' initials: left and right choose a letter, fire or space takes it.
+They are kept until the machine is switched off.
 
 ## How it works
 
@@ -67,8 +70,8 @@ The finished cartridge in `dist/` runs without that.
 
 - **Table and camera:** `tools/config.py` has the shapes, for the picture and the physics both. `world/build_table.py` has the looks. Then `make frames tiles all`.
 - **Rules and scores:** `src/goals.s`, then `make`. **Feel:** `tools/physics.py`.
-- **Tunes:** `tools/music.py`, then `make`.
-- The cartridge has 8 of 128 chunks left.
+- **Tunes:** `tools/music.py`, then `make`. **Title screen:** `src/title.s` and `tools/logo.py`.
+- The cartridge has 7 of 128 chunks left.
 
 `make test` runs the tests in a small 6502 emulator, whole games included. `python3 tools/live.py robot 700 4` plays the cartridge in VICE
 and compares what is on the screen with the pictures it should be, pixel by pixel.
@@ -84,6 +87,7 @@ Needs Blender, cc65, VICE, and Python 3.11+ with NumPy, Pillow, PyTorch and pyte
 **The technique:** [BX3D](https://www.bxfoundry.com/bx3d/) by Benj Edwards ([BX Foundry](https://www.bxfoundry.com),
 [@benj-edwards](https://github.com/benj-edwards)), an experimental 3D scene codec for the NES. Moving through a 3D world
 by way of pre-rendered views that share a library of tiles is his idea. This is a separate implementation for the C64; no code is shared.
+The BX3D in this game's name is a nod to that. The game is not made or endorsed by BX Foundry.
 
 **Inspiration:** [Theatre of Magic](https://pinside.com/pinball/machine/theatre-of-magic) (Bally, 1995), for what makes a good table.
 The table, theme, graphics and music here are new.

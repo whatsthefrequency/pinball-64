@@ -1,5 +1,5 @@
 ; ---------------------------------------------------------------------------
-; Pinball - a table in 3D and a camera that follows the ball (PAL C64, EasyFlash)
+; Jotun Pinball BX3D - a table in 3D and a camera that follows the ball (PAL C64, EasyFlash)
 ;
 ; The camera can be in 40 places along the table and 7 to the side. Every one has a picture in the cartridge,
 ; made of one set of characters for the near and one for the far half. The ball and the flippers are sprites.
@@ -45,6 +45,7 @@ start:  jmp init
 .include "music.s"
 .include "game.s"
 .include "goals.s"
+.include "title.s"
 
 ; ---------------------------------------------------------------------------
 init:   sei
@@ -145,6 +146,9 @@ init:   sei
         jsr sound_init
         jsr music_init
         jsr game_init
+        lda #TITLES/2
+        sta $de00
+        jsr title_boot
         lda #<irq_flip
         sta $0314
         lda #>irq_flip
@@ -157,7 +161,18 @@ init:   sei
         cli
 
 ; ---------------------------------------------------------------------------
-loop:   lda frames              ; both read in the same frame
+loop:   lda logo_due            ; the title screen begins
+        beq :+
+        lda bank
+        pha
+        lda #TITLES/2
+        sta bank
+        sta $de00
+        jsr load_logo
+        pla
+        sta bank
+        sta $de00
+:       lda frames              ; both read in the same frame
         ldx w_i
         ldy w_j
         cmp frames
@@ -190,6 +205,9 @@ loop:   lda frames              ; both read in the same frame
         ora #OTHER
 :       sta dst_base
         jsr draw_screen
+        lda state               ; there are no flippers on the title screen
+        cmp #TITLE
+        beq @beam
         lda bank
         pha
         jsr preload_flippers

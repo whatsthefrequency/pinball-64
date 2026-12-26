@@ -12,6 +12,7 @@ EasyFlash has 128 chunks of 8 KB: chunk = bank * 2 + (0 for $8000, 1 for $A000).
   LOW, UP      the lower and the upper flippers, for each place along x THIRDS aside; 8 a chunk: 2 flippers x 4 positions
                x 2 sprites. The spare byte of each holds its y
   RAIL         32 camera places a chunk, for each of the 128 points of the bridge: where the ball on it is on screen, pixels a unit
+  TITLES       src/title.s: the title screen and the names of the best players
   MUSIC        32 pages a chunk of 16 frames, 16 bytes each: see music.py
 
 A picture's lamps are in the spare bytes of its pages: up to 56 places from 200 in page 3, the number of the lamp at the same
@@ -21,12 +22,12 @@ import json, math, struct, sys, pathlib
 import numpy as np
 from PIL import Image
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import config, music, physics
+import config, logo, music, physics
 from config import ALONG, ASIDE, BALL, BUILD, FLIPPER_PLACES, SHOWN, THIRDS, UP_PLACES
 from c64color import PALETTE_RGB, linear_to_oklab, palette_oklab, srgb_to_linear
 
 VIEWS = ALONG * ASIDE; BALLS, CHARS, MAP, FLIP, PROJ = 3, 4, 6, 14, 20
-VIEW = PROJ + -(-ALONG // 16); LOW = VIEW + -(-VIEWS // 4); UP = LOW + -(-FLIPPER_PLACES * 3 // 8); RAIL = UP + -(-UP_PLACES * 3 // 8); MUSIC = RAIL + 2; LAST = MUSIC + -(-len(music.build()[0]) // 8192)
+VIEW = PROJ + -(-ALONG // 16); LOW = VIEW + -(-VIEWS // 4); UP = LOW + -(-FLIPPER_PLACES * 3 // 8); RAIL = UP + -(-UP_PLACES * 3 // 8); MUSIC = RAIL + 2; TITLES = -(-(MUSIC + -(-len(music.build()[0]) // 8192)) // 2) * 2; LAST = TITLES + 1
 third = lambda j: min(range(3), key=lambda k: abs(THIRDS[k] - j))
 SMALL, BIG = 6, 22                                # the ball, pixels across
 BLADE = (0, 2, 1)                                 # flippers: black, red rubber, and their own white
@@ -134,7 +135,7 @@ def tables():
     sets = {n: flipper_sprites(n, p, k) for n, p, k in config.pairs()}; lost = [v[2] for v in sets.values()]; np.savez(BUILD / "flippers.npz", **{n: np.frombuffer(v[0], np.uint8) for n, v in sets.items()}, **{n + "_x": np.array(v[1]) for n, v in sets.items()}); show = np.concatenate([v[3] for v in sets.values()]); _, balls = ball_sprites(); P = physics
     sheet = np.zeros((show.shape[0] + 21, max(show.shape[1], balls.shape[1]), 3), np.uint8); sheet[:21, :balls.shape[1]] = balls; sheet[21:, :show.shape[1]] = show; Image.fromarray(sheet).resize((sheet.shape[1] * 3, sheet.shape[0] * 3), 0).save(BUILD / "sprites.png")
     for k, v in dict(ALONG=ALONG, ASIDE=ASIDE, BALLS=BALLS, CHARS=CHARS, MAPB=MAP // 2, FLIPB=FLIP // 2, PROJ=PROJ, VIEW=VIEW, LOW=LOW, UP=UP, FLIP_X=P.FX, FLIP_Y=P.FY, UP_X=P.UX, UP_Y=P.UY, LOW_PLACES=FLIPPER_PLACES, UP_PLACES=UP_PLACES, EYES=len(eyes()), RAIL=RAIL, HALF=config.HALF, TOP_OF_ROAD=P.TOP_OF_ROAD, RAIL_FASTEST=P.RAIL_FASTEST, RAIL_IN=round(256 / P.GAP), MOUTH_X=round(config.MOUTH_AT[0] * 256), MOUTH_Y=round(config.MOUTH_AT[1] * 256), IN_LEFT=config.BRIDGE_IN[0], IN_RIGHT=config.BRIDGE_IN[1], IN_Y=config.BRIDGE_IN[2], MIDDLE=config.MIDDLE, MOUTH_LINE=int(config.TOP + BALL),
-                     MUSIC=MUSIC, LAMPS=len(config.LAMPS), TARGETS=len(config.targets()), BEHINDS=len(config.BEHIND),
+                     MUSIC=MUSIC, TITLES=TITLES, LETTER=config.LETTER, LAMPS=len(config.LAMPS), TARGETS=len(config.targets()), BEHINDS=len(config.BEHIND),
                      **{"M_" + k: n for n, k in enumerate(config.MESSAGES)}, POSES=config.POSES, GRAVITY=P.GRAVITY, SOFT=P.SOFT, FASTEST=P.FASTEST,
                      FLIP_BOUNCE=P.FLIP_BOUNCE, START_X=round(config.START[0] * 256), START_Y=round(config.START[1] * 256), MIRROR=2 * config.MIDDLE - 1, LAVA=252, SHARED_1=config.SHARED[1], SHARED_2=config.SHARED[2], BLADE_1=BLADE[0], BLADE_2=BLADE[1], BLADE_OWN=BLADE[2], BALL_PAGES=BIG - SMALL + 1).items(): o.append(f"{k} = {v}")
     o.append('.segment "RODATA"\n.align 256')
@@ -153,6 +154,9 @@ def tables():
     [o.append(f"SONG_{n} = {k}") for k, n in enumerate(songs)]; w("song_first", first); w("song_again", again); w("song_pages", [t for _, t, _ in songs.values()]); w("song_bars", bars)
     w("shade_x", [round(.22 * d) for d in range(SMALL, BIG + 1)]); w("shade_y", [round(.30 * d) for d in range(SMALL, BIG + 1)])
     w("shown_of", [min(range(4), key=lambda k: (abs(SHOWN[k] - p), -k)) for p in range(config.POSES)])
+    wave = lambda top, start: [round(top * 128 * (1 - math.cos((k / 256 + start) * 2 * math.pi))) for k in range(256)]
+    main, o = o, []; w("logo", logo.sprites()); lohi("sail_i", wave(ALONG - 1, .1)); lohi("sail_j", wave(ASIDE - 1, .6)); w("text_best", message("SPACE TO PLAY/RECORD BY")); w("text_name", message("WELL PLAYED!/YOUR NAME")); w("first_names", [list(FONT).index(c) for c in "ODITHOLOK"])
+    (BUILD / "title.inc").write_text("\n".join(o) + "\n"); o = main
     (BUILD / "data.inc").write_text("\n".join(o) + '\n.segment "CODE"\n'); print(f"{LAST} of 128 chunks; pixels of the flippers that do not fit in their sprites: {lost}; {len(eyes())} characters of eyes")
 
 
@@ -161,7 +165,7 @@ def link():
     assert len(prog) <= 0x3800 and len(boot) == 8192, (len(prog), len(boot))
     chars = d["charset"].copy(); chars[:, 0, config.LETTER:] = digits(); lit = json.loads((BUILD / "enc/lamps.json").read_text())
     def put(chunk, at, b): assert at + len(b) <= 8192; rom[chunk][at:at + len(b)] = bytes(b)
-    put(0, 0, prog[:8192]); put(1, 0, boot); put(2, 0, prog[8192:]); put(BALLS, 0, ball_sprites()[0]); put(CHARS, 0, chars[0].tobytes()); put(CHARS + 1, 0, chars[1].tobytes())
+    put(0, 0, prog[:8192]); put(1, 0, boot); put(2, 0, prog[8192:]); put(TITLES, 0, (BUILD / "title.bin").read_bytes()); put(BALLS, 0, ball_sprites()[0]); put(CHARS, 0, chars[0].tobytes()); put(CHARS + 1, 0, chars[1].tobytes())
     for b in range(4): put(MAP + 2 * b, 0, m["near"][b * 64:b * 64 + 64].tobytes()); put(MAP + 2 * b + 1, 0, m["face"][b * 64:b * 64 + 64].tobytes())
     for p in range(config.POSES): c, k = FLIP + p // 4 * 2, p % 4 * 1024; put(c, k, m["flip_near"][p].tobytes()); put(c, 4096 + k, m["flip_face"][p].tobytes()); put(c + 1, k, m["flip_arm"][p].tobytes())
     for i in range(ALONG): put(PROJ + i // 16, i % 16 * 512, projection(i)); put(RAIL + i // 32, i % 32 * 256, rail(i))
@@ -172,7 +176,7 @@ def link():
     for chunk, (f, _) in zip((UP, LOW), all_flippers().values()):
         for v in range(len(f) // 1024): put(chunk + v // 8, v % 8 * 1024, f[v * 1024:v * 1024 + 1024])
     tunes = music.build()[0]; [put(MUSIC + k // 8192, 0, tunes[k:k + 8192]) for k in range(0, len(tunes), 8192)]
-    out = b"C64 CARTRIDGE   " + struct.pack(">IHHBB6x", 0x40, 0x100, 32, 1, 0) + b"PINBALL".ljust(32, b"\0")
+    out = b"C64 CARTRIDGE   " + struct.pack(">IHHBB6x", 0x40, 0x100, 32, 1, 0) + b"JOTUN PINBALL BX3D".ljust(32, b"\0")
     for i, c in enumerate(rom):
         if c.count(0xff) != 8192: out += b"CHIP" + struct.pack(">IHHHH", 0x2010, 2, i // 2, 0xA000 if i & 1 else 0x8000, 0x2000) + bytes(c)
     (BUILD / "pinball.crt").write_bytes(out); np.save(BUILD / "rom.npy", np.frombuffer(b"".join(map(bytes, rom)), np.uint8)); print(f"pinball.crt {len(out) // 1024} KB, program {len(prog)} of {0x3800} bytes")

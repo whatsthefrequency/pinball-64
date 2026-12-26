@@ -55,8 +55,10 @@ music_frame:
         ldx #SONG_RAGNAROK
 :       lda state
         cmp #OVER
+        beq @over
+        cmp #NAME
         bne :+
-        ldx #SONG_OVER
+@over:  ldx #SONG_OVER
 :       lda tilted              ; nobody plays when Jotun roars
         beq :+
         ldx #SONG_SILENCE

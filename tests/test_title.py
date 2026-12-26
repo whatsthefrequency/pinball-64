@@ -1,0 +1,58 @@
+import pytest
+from machine import *
+import config, mkcrt, music
+from test_game import in_play, points, said
+
+OVER, NAME, TITLE = 3, 4, 5; at = lambda g, name, n: bytes(g.m[labels()[name]:labels()[name] + n])
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+names = lambda g: ["".join(LETTERS[c] for c in at(g, "best_name", 9)[k:k + 3]) for k in (0, 3, 6)]
+scores = lambda g: [int("".join(f"{b:02x}" for b in at(g, "best_score", 9)[k:k + 3][::-1])) for k in (0, 3, 6)]
+
+
+def titles(g, name): g.wr(0xDE00, mkcrt.TITLES // 2); return g.call(name)
+def title():
+    """The machine has been switched on, and the main program has loaded the logo"""
+    g = Game(); titles(g, "title_boot"); g.frames(3); assert g["logo_due"] and not g["logo_on"] and not g.m[0xD015]; titles(g, "load_logo"); return g
+def lose(score, g=None):
+    """The last ball is lost with this score"""
+    g = g or title(); g["state"] = 0; g["logo_on"] = 0; g["low_on"] = 0; g["ball_no"] = 1; g["lost"] = 1; g["state"] = 1; g["timer"] = 1; g["saving"] = 0
+    for k in range(3): g.m[labels()["score"] + k] = int(f"{score:06d}"[4 - 2 * k:6 - 2 * k], 16)
+    g.frame(); return g
+def press(g, key): g.frame(key); g.frames(2)
+
+
+def test_the_camera_sails_over_the_whole_table_and_the_best_are_shown():
+    g = title(); seen = set(); best = set(); worst = 0
+    for _ in range(1500): worst = max(worst, g.frame()); seen.add((g["v_i"], g["v_j"])); best.add((g["ball_no"], points(g), said(g)[1])); assert g["state"] == TITLE and g.m[0xD015] == 63 and g["low_on"] == 128
+    assert {i for i, _ in seen} == set(range(40)) and {j for _, j in seen} == set(range(7)) and len(seen) > 100
+    assert {(1, 30000, "RECORD BY ODI"), (2, 20000, "RECORD BY THO"), (3, 10000, "RECORD BY LOK")} <= best and said(g)[0] == "SPACE TO PLAY" and worst < 5000, (best, worst)
+
+
+def test_fire_begins_a_game_once_the_logo_is_there():
+    g = Game(); titles(g, "title_boot"); press(g, FIRE); assert g["state"] == TITLE; titles(g, "load_logo"); g.frame(FIRE)
+    assert g["state"] == 0 and g["ball_no"] == 3 and points(g) == 0 and not g["logo_on"] and [g.m[a] for a in (0xD017, 0xD01D, 0xD01C)] == [0, 0, 0x78]
+    g.frames(3); assert g["low_on"] == (g["v_i"] < config.FLIPPER_PLACES) and g.m[0xD015] & 0x78 == 0x78 and said(g)[0] == "HOLD SPACE"
+    for f in range(4): assert g.m[labels()["slot_shape"] + g.m[labels()["front"] + f]] != 255 or f > 1 and not g["low_on"]
+
+
+@pytest.mark.parametrize("score,place", ((30010, 0), (30000, 1), (20500, 1), (10010, 2), (10000, 3), (9990, 3), (990000, 0)))
+def test_who_is_one_of_the_best(score, place):
+    g = lose(score); before = names(g), scores(g); assert g["state"] == (NAME if place < 3 else OVER)
+    if place == 3: return
+    assert said(g)[1][:9] == "YOUR NAME" or g["say_due"]; press(g, 0)
+    for _ in range(10): press(g, RIGHT); g.frames(2)                                              # K
+    press(g, FIRE); [press(g, RIGHT) for _ in range(4)]; press(g, FIRE); press(g, LEFT); assert at(g, "name", 3) == bytes((10, 4, 25)); [press(g, RIGHT) for _ in range(14)]; g.frame(); assert said(g) == ["WELL PLAYED!", "YOUR NAME  KEN"]
+    press(g, FIRE); assert g["state"] == TITLE
+    want = [list(b) for b in before]; want[0].insert(place, "KEN"); want[1].insert(place, score); assert (names(g), scores(g)) == (want[0][:3], want[1][:3])
+
+
+def test_a_key_that_is_held_goes_on_through_the_letters():
+    g = lose(50000); g.frames(3, RIGHT); assert g["name"] == 1; g.frames(14, RIGHT); assert g["name"] == 1; g.frames(30, RIGHT); assert 5 <= g["name"] <= 7
+
+
+def test_after_the_game_the_title_comes_back():
+    g = lose(500); g.frames(400); assert g["state"] == OVER; g.frames(250); assert g["state"] == TITLE and g["logo_due"] and list(music.SONGS)[g["song"]] == "SAGA"
+
+
+def test_the_list_lasts_from_game_to_game():
+    g = lose(40000); [press(g, FIRE) for _ in range(3)]; titles(g, "load_logo"); g.frames(2); press(g, FIRE); assert g["state"] == 0 and names(g) == ["AAA", "ODI", "THO"]

@@ -25,7 +25,7 @@ def test_the_right_tune():
     g = Game(); song = lambda: NAMES[g["song"]]; g.frames(3); assert song() == "SAGA"
     g["goals"] = 15; g.word("fury", 200); g.frame(); assert song() == "RAGNAROK"; g["goals"] = 0; g.word("fury", 0); g.frame(); assert song() == "SAGA"
     g["tilted"] = 1; g["state"] = 1; g["lost"] = 1; g["timer"] = 60; w = written(g); assert song() == "SILENCE" and w[11] == 0
-    g["tilted"] = 0; g["state"] = 3; g["timer"] = 1; g["said"] = 200; heard = []
+    g["tilted"] = 0; g["state"] = 3; g["timer"] = 255; g["said"] = 200; heard = []
     for _ in range(4 * 96 + 100): heard.append(written(g)[11] & 1)
     assert song() == "OVER" and any(heard[:96]) and not any(heard[4 * 96 + 1:])
 

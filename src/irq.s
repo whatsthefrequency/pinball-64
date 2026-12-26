@@ -87,8 +87,11 @@ next_2: ldx #145
         ldy #>irq_2
         bne next
 next_3: lda low_on              ; between the upper and the lower flippers: the same sprites again
-        beq :+
+        beq :++
+        bmi :+
         jsr lower_flippers
+        jmp :++
+:       jsr title_low
 :       ldx #193
         lda #<irq_3
         ldy #>irq_3

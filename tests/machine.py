@@ -26,7 +26,7 @@ class Game(CPU):
         super().__init__(ram); self.bank = 0; self.sid = []; self.asked = []; self.delay = delay; self.worst = 0; self.rom = rom(); ram[0xDC00] = 0x7F; self.keys = (); self.lines = 0xFF
         self["v_i"] = self["loading"] = self["last_i"] = 255; a = labels()["slot_shape"]; ram[a:a + 12] = b"\xff" * 12; a = labels()["slot_rows"]; ram[a:a + 24] = b"\x3e" * 24
         for r in ("physics_init", "sound_init", "game_init"): self.call(r)
-        self["v_i"], self["v_j"] = self["w_i"], self["w_j"]
+        self["v_i"], self["v_j"] = self["w_i"], self["w_j"]; a = labels()["best_score"]; ram[a:a + 9] = bytes((0, 0, 3, 0, 0, 2, 0, 0, 1))      # without the title screen
 
     def rd(self, a):
         a &= 0xFFFF

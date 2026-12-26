@@ -20,12 +20,15 @@
         WAIT                    ; it is lost: a moment's pause
         EATEN                   ; it is in Jotun's mouth
         OVER
+        NAME                    ; one of the best: which name? These two are in title.s
+        TITLE
 .endenum
 BALLS_EACH = 3
 WEAKEST = 6500                  ; launch: speed of the shortest pull
 PULL    = 26                    ; frames of a full pull; each adds 28
 NUDGE   = 100                   ; how much a nudge adds to the tilt: 256 is too much, 25 a second are forgotten
 WARNING = 150
+OVER_TIME = 150                 ; "game over", 1/12 second each. Then the title
 
 game_init:
         lda #BALLS_EACH
@@ -73,7 +76,19 @@ game_frame:
         cmp #NONE
         bne :+
         rts
-:       lda low_on
+:       lda state
+        cmp #TITLE
+        bne @game
+        jsr controls
+        lda #TITLES/2
+        sta $de00
+        jsr title_frame
+        lda state               ; a game has just begun?
+        bne :+
+        jmp @on
+:       jsr shaking
+        jmp @sound
+@game:  lda low_on
         beq :+
         jsr upper_flippers      ; as they were, in case the new places come late
 :       jsr controls
@@ -102,9 +117,9 @@ game_frame:
         sta save
 :       jsr enter
 @held:  lda lost
-        beq @on
+        beq @wait
         lda tilted
-        bne @on
+        bne @wait
         lda #WAIT
         sta state
         lda #70
@@ -112,7 +127,7 @@ game_frame:
         lda #FX_LOST
         jsr fx
         lda save
-        beq @on
+        beq @wait
         lda #1
         sta saving
         lda #M_SAVED
@@ -126,29 +141,49 @@ game_frame:
         lda state
         cmp #OVER
         beq @again
+        bcs @name
         dec timer
-        bne @on
+        bne @wait
         cmp #EATEN
         bne :+
         jsr spit
-        jmp @on
+@wait:  jmp @on
 :       lda saving
         bne :+
         dec ball_no
         beq @end
 :       jsr new_ball
         jmp @on
-@end:   lda #OVER
-        sta state
+@name:  lda #TITLES/2
+        sta $de00
+        jsr name_frame
+        jmp @on
+@end:   lda #TITLES/2           ; one of the best scores?
+        sta $de00
+        jsr last_ball
         lda #0
         sta tilted
+        lda state
+        cmp #OVER
+        bne @wait
+        lda #OVER_TIME
+        sta timer
         lda #M_OVER
         ldx #255
         jsr say
         jmp @on
 @again: lda fire_new            ; fire: another game. Holding it since the last ball does not count
-        beq @on
-        jsr game_init
+        bne @new
+        lda frames              ; or after a while the title
+        and #3
+        bne @wait
+        dec timer
+        bne @wait
+        lda #TITLES/2
+        sta $de00
+        jsr title_start
+        jmp @sound
+@new:   jsr game_init
 @on:    jsr shaking
         ldy #0                  ; do the flippers have to be placed anew?
         lda v_i
@@ -188,7 +223,7 @@ game_frame:
 :       jsr camera
         jsr glare
         jsr events
-        jsr goals_frame
+@sound: jsr goals_frame
         jsr sound_frame
         jmp music_frame
 
@@ -1057,6 +1092,38 @@ upper_flippers:
 lower_flippers:                 ; from the interrupt at line 145
         PAIR 4, flip_hi+1, "ptr_l"
 
+; The second line of the title. Also from that interrupt, so it cannot be in the cartridge
+title_low:
+        lda #0
+        sta $d017
+        sta $d01d
+        ldx #7
+        ldy #14
+:       lda #TITLE_LOW_Y
+        sta $d001,y
+        lda small_x,x
+        sta $d000,y
+        lda #1                  ; PINBALL is white, BX3D cyan
+        cpx #5
+        bcc :+
+        lda #3
+:       sta $d027,x
+        txa
+        clc
+        adc #LOGO_SHAPE+LOGO_WIDE
+        ALL_SCREENS $43f8, x
+        dey
+        dey
+        dex
+        bpl :--
+        lda #%10000000
+        sta $d010
+        lda #$ff
+        sta $d015
+        rts
+TITLE_LOW_Y = 162
+small_x: .byte 88, 112, 136, 160, 184, 208, 232, <256
+
 .segment "BSS"
 at_x:     .res 8
 at_y:     .res 8
@@ -1145,7 +1212,7 @@ camera: lda state               ; to Jotun's face
         sta goal
 @aside: ldx #cam_j-cam_i
         jsr glide
-        ; the picture to show: it changes when the camera is well on its way to the next
+pick:   ; the picture to show: it changes when the camera is well on its way to the next
         lda cam_i
         ldx cam_i+1
         ldy w_i

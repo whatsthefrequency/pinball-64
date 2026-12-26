@@ -1,20 +1,20 @@
 """Records the README's animations: the robot of live.py plays the cartridge in VICE. Needs ffmpeg.
 
-    gif.py               -> docs/launch.gif, docs/hammer.gif
+    gif.py               -> docs/title.gif, launch.gif, hammer.gif
 """
 import os, pathlib, subprocess, sys
 import config
 
-CLIPS = {"launch": (21, 20, 430), "hammer": (21, 770, 1090)}      # the robot's seed, first and last frame
+CLIPS = {"title": (0, 60, 460), "launch": (21, 20, 430), "hammer": (21, 770, 1090)}      # the robot's seed, first and last frame
 
 
 def record(name, seed, first, last):
     """A picture of every second frame, 25 a second, as the game draws them"""
     os.environ.update(LIVE=f"gif_{name}", SEED=str(seed)); import live
-    live.random.seed(seed); g = live.Live(); held = [0, 0]; [f.unlink() for f in live.OUT.glob("0*.png")]
+    live.random.seed(seed); g = live.Live(); held = [0, 0]; robot = name != "title"; robot and g.start(); [f.unlink() for f in live.OUT.glob("0*.png")]
     try:
         for n in range(1, last + 1):
-            g.frame(live.robot(g, held))
+            g.frame(live.robot(g, held) if robot else 0)
             if n < first or n % 2: continue
             g.picture(f"{n:05d}")
     finally: g.close()
