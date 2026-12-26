@@ -189,7 +189,8 @@ game_frame:
         jsr glare
         jsr events
         jsr goals_frame
-        jmp sound_frame
+        jsr sound_frame
+        jmp music_frame
 
 ; ---------------------------------------------------------------------------
 ; Fire while the ball is on the table: a push up and to the side. Left or right with it says to which side; else away from

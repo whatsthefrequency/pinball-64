@@ -1,5 +1,5 @@
 ; ---------------------------------------------------------------------------
-; Sound effects on two voices: voice 1 the flippers, voice 3 everything else.
+; Sound effects on two voices: voice 1 the flippers, voice 3 everything else. The music has them when they are quiet.
 ;
 ; Effect: attack/decay, sustain/release, then steps of 4 bytes:
 ;   waveform (0 = end), pitch, change of pitch per frame, frames
@@ -37,15 +37,14 @@ sound_init:
         bpl :-
         lda #15
         sta $d418
-        lda #$02                ; flippers: a short knock
-        sta $d405
-        lda #0
-        sta $d406
         rts
 
-flipper_sound:
+flipper_sound:                  ; a short knock
         lda #0
         sta $d404
+        sta $d406
+        lda #$02
+        sta $d405
         lda #$0a
         sta $d401
         lda #$81

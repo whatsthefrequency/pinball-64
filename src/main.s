@@ -42,6 +42,7 @@ start:  jmp init
 .include "draw.s"
 .include "physics.s"
 .include "sound.s"
+.include "music.s"
 .include "game.s"
 .include "goals.s"
 
@@ -142,6 +143,7 @@ init:   sei
         bpl :-
         jsr physics_init
         jsr sound_init
+        jsr music_init
         jsr game_init
         lda #<irq_flip
         sta $0314

@@ -14,7 +14,7 @@ and Ragnarok begins.
 **Play:** open [`dist/pinball.crt`](dist/pinball.crt) in VICE, or `make run`. On real hardware it needs an EasyFlash-compatible
 cartridge. So far it has only been tried in VICE.
 
-It is a work in progress: there are sound effects, but no music, title screen or high scores yet.
+It is a work in progress: there is no title screen or high scores yet.
 
 ## Controls
 
@@ -56,6 +56,7 @@ that they share, and the C64 draws a new one up to 25 times a second.
 | Controls | read 50 times a second in the interrupt. A flipper moves in the same frame, also while a picture is being drawn |
 | Physics | four steps a frame against a map of the table's surfaces, made from the same shapes that Blender renders |
 | Lamps | 18, switched on by changing the colour of their characters |
+| Music | worked out in advance, 16 bytes for each 1/50 second, so playing it takes about 2% of the time. Flippers and effects borrow two of its three voices |
 
 Comments in `src/main.s`, `src/irq.s` and `tools/mkcrt.py` cover the memory map, raster timing and cartridge layout.
 
@@ -66,7 +67,8 @@ The finished cartridge in `dist/` runs without that.
 
 - **Table and camera:** `tools/config.py` has the shapes, for the picture and the physics both. `world/build_table.py` has the looks. Then `make frames tiles all`.
 - **Rules and scores:** `src/goals.s`, then `make`. **Feel:** `tools/physics.py`.
-- The cartridge has 16 of 128 chunks left.
+- **Tunes:** `tools/music.py`, then `make`.
+- The cartridge has 8 of 128 chunks left.
 
 `make test` runs the tests in a small 6502 emulator, whole games included. `python3 tools/live.py robot 700 4` plays the cartridge in VICE
 and compares what is on the screen with the pictures it should be, pixel by pixel.
@@ -84,7 +86,7 @@ Needs Blender, cc65, VICE, and Python 3.11+ with NumPy, Pillow, PyTorch and pyte
 by way of pre-rendered views that share a library of tiles is his idea. This is a separate implementation for the C64; no code is shared.
 
 **Inspiration:** [Theatre of Magic](https://pinside.com/pinball/machine/theatre-of-magic) (Bally, 1995), for what makes a good table.
-The table, theme and graphics here are new.
+The table, theme, graphics and music here are new.
 
 **Also:** colours are matched with the Colodore palette by Philip "Pepto" Timmermann and Björn Ottosson's OkLab. The palette code and
 the small 6502 emulator used by the tests come from [c64-photo-slideshow](https://github.com/aastroem/c64-photo-slideshow) (MIT).
