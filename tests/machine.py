@@ -14,15 +14,15 @@ LEFT_SHIFT, RIGHT_SHIFT, SPACE = (1, 7), (6, 4), (7, 4)                # keys: w
 
 
 @functools.cache
-def labels(): return {n: int(a, 16) for a, n in re.findall(r"^al (\w+) \.(\w+)$", (config.BUILD / "main.lbl").read_text(), re.M)}
+def labels(): return {n: int(a, 16) for a, n in re.findall(r"^al (\w+) \.(\w+)$", (config.CART / "main.lbl").read_text(), re.M)}
 @functools.cache
-def rom(): return np.load(config.BUILD / "rom.npy").tobytes()
+def rom(): return np.load(config.CART / "rom.npy").tobytes()
 
 
 class Game(CPU):
     """`g["name"]` is the byte at a label. `delay` = frames until a picture that was asked for is on screen."""
     def __init__(self, delay=2):
-        ram = bytearray(65536); prog = (config.BUILD / "main.bin").read_bytes(); ram[0x800:0x800 + len(prog)] = prog
+        ram = bytearray(65536); prog = (config.CART / "main.bin").read_bytes(); ram[0x800:0x800 + len(prog)] = prog
         super().__init__(ram); self.bank = 0; self.sid = []; self.asked = []; self.delay = delay; self.worst = 0; self.rom = rom(); ram[0xDC00] = 0x7F; self.keys = (); self.lines = 0xFF
         self["v_i"] = self["loading"] = self["last_i"] = 255; a = labels()["slot_shape"]; ram[a:a + 12] = b"\xff" * 12; a = labels()["slot_rows"]; ram[a:a + 24] = b"\x3e" * 24
         for r in ("physics_init", "sound_init", "game_init"): self.call(r)

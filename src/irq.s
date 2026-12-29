@@ -5,10 +5,17 @@
 ;
 ; A band edge has to be written between the last character fetch of one line and
 ; the first of the next, about 20 cycles. So the interrupt is made cycle-exact
-; with a CIA timer that counts 63 cycles, one raster line, and never drifts.
+; with a CIA timer that counts 63 cycles (NTSC: 65), one raster line, and never drifts.
 
+.if NTSC
+T_REF = 42
+.else
 T_REF = 40                      ; $dd04 when it is read in EDGE with no delay (calibrated). At least 32: the timer
                                 ; shows the same number twice when it starts over, so it must not do that here
+.endif
+.ifndef EDGE_MORE               ; NTSC lines are longer: wait so many times 2 cycles more
+EDGE_MORE = 2 * NTSC
+.endif
 
 ; Branches in here must not cross a page: that would cost an extra cycle.
 .align 256
@@ -16,9 +23,9 @@ T_REF = 40                      ; $dd04 when it is read in EDGE with no delay (c
 sync_timer:
         lda #0
         sta $d015
-        lda #<62
+        lda #<(LINE_CYCLES-1)
         sta $dd04
-        lda #>62
+        lda #>(LINE_CYCLES-1)
         sta $dd05
 :       lda $d011               ; wait for a clean stretch of lines
         bpl :-
@@ -39,6 +46,9 @@ sync_timer:
         nop
         nop
         nop
+.if NTSC                        ; 64 instead of 65
+        nop
+.endif
         cpx $d012               ; 4
         bne *+2                 ; 2 if the line has begun, else 3
 .endrepeat
@@ -72,6 +82,9 @@ sync_timer:
         .byte $a9
 .endrepeat
         .byte $a5,$ea
+.repeat EDGE_MORE
+        nop
+.endrepeat
         stx $d018
         jmp NEXT
 .endmacro
@@ -108,6 +121,21 @@ next:   stx $d012
         jmp $ea81
 
 irq_flip:
+.if NTSC                        ; 60 pictures a second: in every sixth the game stands still, so it goes at PAL's speed
+        ldx #0
+        dec sixth
+        bpl :+
+        lda flip_req            ; (the next one, if a picture is waiting: then the sprites must move with it)
+        bne :+
+        lda sixth
+        clc
+        adc #6
+        sta sixth
+        inx
+:       stx still
+        txa
+        bne @same
+.endif
         inc frames
         bne :+
         inc frames+1
@@ -152,6 +180,10 @@ irq_flip:
         sta $0315
         lda #1
         sta $d019
+.if NTSC
+        lda still
+        bne @still
+.endif
         lda busy                ; the last frame has not finished (the ball on two moving flippers): this one is left out.
         bne @skip               ; The game must not begin again inside itself
         inc busy
@@ -171,7 +203,19 @@ irq_flip:
         stx worst
 :       jmp $ea81
 @skip:  inc skipped
-        jsr upper_flippers
+.if NTSC
+        jmp @again
+@still: lda low_on              ; only what the lower half of the screen has changed must be put back
+        beq @out
+        bpl @again
+        lda #TITLES/2
+        sta $de00
+        jsr title_top
+        lda bank
+        sta $de00
+@out:   jmp $ea81
+.endif
+@again: jsr upper_flippers
         jmp $ea81
 
 band_set: .byte $08, $0a, $0c, $0e
@@ -180,4 +224,8 @@ band_set: .byte $08, $0a, $0c, $0e
 worst:    .res 1
 skipped:  .res 1                ; for testing: frames left out
 busy:     .res 1
+.if NTSC
+sixth:    .res 1                ; frames until the game stands still for one
+still:    .res 1
+.endif
 .segment "CODE"

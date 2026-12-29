@@ -16,7 +16,7 @@ import mkcrt
 from monitor import Monitor
 
 OUT = config.BUILD / os.environ.get("LIVE", "live"); KEYS = {"U": 1, "D": 2, "L": 4, "R": 8, "F": 16, ".": 0}
-LABELS = {n: int(a, 16) for a, n in re.findall(r"^al (\w+) \.(\w+)$", (config.BUILD / "main.lbl").read_text(), re.M)}
+LABELS = {n: int(a, 16) for a, n in re.findall(r"^al (\w+) \.(\w+)$", (config.CART / "main.lbl").read_text(), re.M)}
 
 
 TITLE = 5                                         # state
@@ -27,7 +27,7 @@ class Live:
         OUT.mkdir(exist_ok=True); self.m = bytearray(65536)
         for attempt in range(4):                  # now and then VICE misses its first command
             with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
-            self.vice = subprocess.Popen([config.ROOT / "tools/vice.sh", OUT / f"end{port}.png", "4000", "-remotemonitor", "-remotemonitoraddress", f"ip4://127.0.0.1:{port}"])
+            self.vice = subprocess.Popen(["env", f"CRT={config.CART / 'pinball.crt'}", config.ROOT / "tools/vice.sh", OUT / f"end{port}.png", "4000", *(["-ntsc"] if config.NTSC else []), "-remotemonitor", "-remotemonitoraddress", f"ip4://127.0.0.1:{port}"])
             # stopped where the joystick has just been read: LDA $dc00
             try: self.mon = Monitor(port); self.mon.cmd(f"break exec ${LABELS['controls'] + 3:04x}"); self.next(); return
             except TimeoutError: self.vice.kill(); self.vice.wait()
@@ -107,7 +107,7 @@ def main(script, *rest):
             if n % every or n < 8 or v[0] == 255: continue
             burning = (g["tilted"] or g["state"] == 2) and v == (39, 3); eyes = mkcrt.eyes() if burning else []
             if (g["state"] == TITLE) != title: continue
-            im = g.picture(f"{n:05d}")[51:235, 32:352]; want = expected(*v, None if title else (g["pose"], g.m[LABELS["pose"] + 1]), g["jolt"], lamps[-1]); ok = ~changing(v[0] * config.ASIDE + v[1], lamps, lamps[-1]); codes = im.astype(int) @ (65536, 256, 1)
+            im = g.picture(f"{n:05d}"); im = im[-221:-37] if len(im) == 272 else im[-208:-24]; im = im[:, 32:352]; want = expected(*v, None if title else (g["pose"], g.m[LABELS["pose"] + 1]), g["jolt"], lamps[-1]); ok = ~changing(v[0] * config.ASIDE + v[1], lamps, lamps[-1]); codes = im.astype(int) @ (65536, 256, 1)
             if title: ok[28:76, 14:306] = ok[92:120, 60:260] = False    # its name
             for k in eyes: ok[k // 40 * 8:k // 40 * 8 + 8, k % 40 * 8:k % 40 * 8 + 16] = False
             if g["ball_on"]:

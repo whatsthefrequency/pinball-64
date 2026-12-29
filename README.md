@@ -18,6 +18,8 @@ and Ragnarok begins.
 **Play:** open `jotun-pinball-bx3d.crt` in VICE, or `make run`. On real hardware it needs an EasyFlash-compatible
 cartridge. So far it has only been tried in VICE.
 
+**NTSC:** `jotun-pinball-bx3d-ntsc.crt` is for NTSC machines (`make ntsc`, `make run-ntsc`). It stands still in every sixth frame, so game and music go at the same speed as on PAL. Only tried in VICE.
+
 ## Controls
 
 | | Joystick (port 2) | C64 keyboard |

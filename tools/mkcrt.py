@@ -1,7 +1,7 @@
 """Lays everything out in the cartridge.
 
     mkcrt.py tables   -> build/data.inc, build/sprites.png  (before assembling)
-    mkcrt.py link     -> build/pinball.crt                  (after assembling)
+    mkcrt.py link     -> build/pinball.crt                  (after assembling). NTSC=1: build/ntsc/pinball.crt
 
 EasyFlash has 128 chunks of 8 KB: chunk = bank * 2 + (0 for $8000, 1 for $A000).
   0, 2         program       1  boot code + reset vector      3  sprites of the ball      4, 5  characters of the near and the far half
@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import config, logo, music, physics
-from config import ALONG, ASIDE, BALL, BUILD, FLIPPER_PLACES, SHOWN, THIRDS, UP_PLACES
+from config import ALONG, ASIDE, BALL, BUILD, CART, FLIPPER_PLACES, SHOWN, THIRDS, UP_PLACES
 from c64color import PALETTE_RGB, linear_to_oklab, palette_oklab, srgb_to_linear
 
 VIEWS = ALONG * ASIDE; BALLS, CHARS, MAP, FLIP, PROJ = 3, 4, 6, 14, 20
@@ -161,11 +161,11 @@ def tables():
 
 
 def link():
-    rom = [bytearray(b"\xff" * 8192) for _ in range(128)]; prog = (BUILD / "main.bin").read_bytes(); boot = (BUILD / "boot.bin").read_bytes(); d = np.load(BUILD / "enc/table.npz"); m = physics.table.maps()
+    rom = [bytearray(b"\xff" * 8192) for _ in range(128)]; prog = (CART / "main.bin").read_bytes(); boot = (BUILD / "boot.bin").read_bytes(); d = np.load(BUILD / "enc/table.npz"); m = physics.table.maps()
     assert len(prog) <= 0x3800 and len(boot) == 8192, (len(prog), len(boot))
     chars = d["charset"].copy(); chars[:, 0, config.LETTER:] = digits(); lit = json.loads((BUILD / "enc/lamps.json").read_text())
     def put(chunk, at, b): assert at + len(b) <= 8192; rom[chunk][at:at + len(b)] = bytes(b)
-    put(0, 0, prog[:8192]); put(1, 0, boot); put(2, 0, prog[8192:]); put(TITLES, 0, (BUILD / "title.bin").read_bytes()); put(BALLS, 0, ball_sprites()[0]); put(CHARS, 0, chars[0].tobytes()); put(CHARS + 1, 0, chars[1].tobytes())
+    put(0, 0, prog[:8192]); put(1, 0, boot); put(2, 0, prog[8192:]); put(TITLES, 0, (CART / "title.bin").read_bytes()); put(BALLS, 0, ball_sprites()[0]); put(CHARS, 0, chars[0].tobytes()); put(CHARS + 1, 0, chars[1].tobytes())
     for b in range(4): put(MAP + 2 * b, 0, m["near"][b * 64:b * 64 + 64].tobytes()); put(MAP + 2 * b + 1, 0, m["face"][b * 64:b * 64 + 64].tobytes())
     for p in range(config.POSES): c, k = FLIP + p // 4 * 2, p % 4 * 1024; put(c, k, m["flip_near"][p].tobytes()); put(c, 4096 + k, m["flip_face"][p].tobytes()); put(c + 1, k, m["flip_arm"][p].tobytes())
     for i in range(ALONG): put(PROJ + i // 16, i % 16 * 512, projection(i)); put(RAIL + i // 32, i % 32 * 256, rail(i))
@@ -179,7 +179,7 @@ def link():
     out = b"C64 CARTRIDGE   " + struct.pack(">IHHBB6x", 0x40, 0x100, 32, 1, 0) + b"JOTUN PINBALL BX3D".ljust(32, b"\0")
     for i, c in enumerate(rom):
         if c.count(0xff) != 8192: out += b"CHIP" + struct.pack(">IHHHH", 0x2010, 2, i // 2, 0xA000 if i & 1 else 0x8000, 0x2000) + bytes(c)
-    (BUILD / "pinball.crt").write_bytes(out); np.save(BUILD / "rom.npy", np.frombuffer(b"".join(map(bytes, rom)), np.uint8)); print(f"pinball.crt {len(out) // 1024} KB, program {len(prog)} of {0x3800} bytes")
+    (CART / "pinball.crt").write_bytes(out); np.save(CART / "rom.npy", np.frombuffer(b"".join(map(bytes, rom)), np.uint8)); print(f"pinball.crt {len(out) // 1024} KB, program {len(prog)} of {0x3800} bytes")
 
 
 if __name__ == "__main__": {"tables": tables, "link": link}[sys.argv[1]]()

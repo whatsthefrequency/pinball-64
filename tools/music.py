@@ -13,7 +13,7 @@ import re, sys, wave
 import numpy as np
 import config
 
-PAL = 985248; NOTES = dict(C=0, D=2, E=4, F=5, G=7, A=9, B=11)
+PAL = 1022727 if config.NTSC else 985248; NOTES = dict(C=0, D=2, E=4, F=5, G=7, A=9, B=11)
 PULSE, NOISE, TRIANGLE, SAW = 0x40, 0x80, 0x10, 0x20
 CHORDS = dict(Dm="D3 F3 A3", C="C3 E3 G3", F="F3 A3 C4", Gm="D3 G3 A#3", Bb="D3 F3 A#3", A="C#3 E3 A3", Am="C3 E3 A3")
 ROOT = dict(Dm="D2", C="C2", F="F2", Gm="G1", Bb="A#1", A="A1", Am="A1")

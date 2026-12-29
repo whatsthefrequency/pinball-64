@@ -3,10 +3,11 @@
 Table: x 0..128 from left to right, y 0..256 from the far end to the drain, one unit = one cell of the bounce map.
 A real table is 51 x 107 cm, so a unit is 4 mm.
 """
-import math, pathlib
+import math, os, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
+NTSC = bool(os.environ.get("NTSC")); CART = BUILD / (os.environ["NTSC"] if NTSC and os.environ["NTSC"] != "1" else "ntsc") if NTSC else BUILD          # NTSC=1: the cartridge for American machines
 BALL = 3.6                                        # radius of the ball
 
 # ------------------------------------------------------------------ the table. Everything the ball can hit

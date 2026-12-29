@@ -14,6 +14,10 @@
 ;   1. characters  to the hidden screen, any time
 ;   2. colours     to colour RAM in the beam's wake; meanwhile the interrupt flips the screens
 ; ---------------------------------------------------------------------------
+.ifndef NTSC                    ; for American and Japanese machines
+NTSC = 0
+.endif
+LINE_CYCLES = 63 + 2 * NTSC
 .include "data.inc"
 OTHER = $80                     ; between the pages of the two
 

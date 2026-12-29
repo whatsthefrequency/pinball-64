@@ -102,7 +102,7 @@ title_frame:
         bne :+
         rts
 :       lda fire_new
-        beq @logo
+        beq title_top
         lda #0                  ; play: the sprites are the ball's and the flippers' again
         sta $d015
         sta $d017
@@ -122,7 +122,8 @@ title_frame:
         lda #0                  ; the same key pulls the plunger, but not yet
         sta joy
         jmp game_init
-@logo:  ldx #LOGO_WIDE-1
+title_top:
+        ldx #LOGO_WIDE-1
         ldy #LOGO_WIDE*2-2
 :       lda wide_x,x
         sta $d000,y
