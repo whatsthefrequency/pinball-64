@@ -1,4 +1,4 @@
-"""The name of the game as sprites for the title screen: JOTUN in six wide and tall ones, PINBALL BX3D in eight small ones below it.
+"""The name of the game as sprites for the title screen: JOTUN in six wide and tall ones, PINBALL in eight small ones below it.
 
     logo.py      -> build/logo.png
 
@@ -12,7 +12,7 @@ OUTLINE, OWN, SHADOW = 1, 2, 3                    # the bit pairs of a multicolo
 STROKES = dict(
     J="35,4 88,4/72,4 72,72 46,96 10,72", O="50,3 90,30 90,70 50,97 10,70 10,30 50,3", T="4,24 4,4 96,4 96,24/50,4 50,97", U="10,3 10,70 50,97 90,70 90,3", N="10,97 10,3 90,97 90,3",
     P="12,97 12,4 70,4 88,28 70,54 12,54", I="50,3 50,97", B="12,4 66,4 84,26 64,48 12,48/64,48 88,72 66,96 12,96 12,4", A="8,97 50,3 92,97/24,66 76,66", L="12,3 12,96 88,96",
-    X="8,3 92,97/92,3 8,97", D="12,4 56,4 88,36 88,64 56,96 12,96 12,4", **{"3": "10,4 86,4 46,42 86,68 62,96 10,96"})
+    X="8,3 92,97/92,3 8,97", D="12,4 56,4 88,36 88,64 56,96 12,96 12,4", **{"R": "12,97 12,4 70,4 88,28 70,52 12,52/52,52 90,97", "G": "88,22 66,4 34,4 10,28 10,72 34,96 66,96 90,74 90,52 56,52", "K": "12,3 12,97/88,3 14,54/38,40 90,97", "3": "10,4 86,4 46,42 86,68 62,96 10,96"})
 
 
 def draw(words, wide, dot, box, thick):
@@ -33,17 +33,21 @@ def draw(words, wide, dot, box, thick):
 
 
 JOTUN = lambda: draw([("JOTUN", 10, 55)], 72, (4, 2), (44, 28, 5), 10)
-SMALL = lambda: draw([("PINBALL", 3, 16), ("BX3D", 129, 15.6)], 96, (2, 1), (10.5, 14, 3), 3.4)
+SMALL = lambda: draw([("PINBALL", 10, 26)], 96, (2, 1), (16, 14, 3), 3.6)
+
+RAGNAROK = lambda: np.concatenate([draw([(c, 4, 0)], 12, (2, 2), (14, 30, 5), 4.4) for c in "RAGNAROK"], 1)      # a sprite for each letter
 
 
 def sprites():
-    """-> 14 x 64 bytes"""
+    """-> 14 x 64 bytes, and 8 x 64 for Ragnarok"""
     out = b""
-    for a in (JOTUN(), SMALL()):
+    for a in (JOTUN(), SMALL(), RAGNAROK()):
         for x in range(0, a.shape[1], 12): out += (a[:, x:x + 12].reshape(21, 3, 4) * [64, 16, 4, 1]).sum(2).astype(np.uint8).tobytes() + b"\0"
     return out
 
 
 if __name__ == "__main__":
-    pal = np.array([(46, 44, 155), (0, 0, 0), (237, 241, 113), (129, 51, 56)], np.uint8); o = np.full((90, 320, 3), pal[0])
-    o[4:46, 16:304] = pal[JOTUN().repeat(2, 0).repeat(4, 1)]; o[56:77, 64:256] = pal[SMALL().repeat(2, 1)]; Image.fromarray(o).resize((1280, 360), 0).save(BUILD / "logo.png")
+    pal = np.array([(46, 44, 155), (0, 0, 0), (237, 241, 113), (129, 51, 56)], np.uint8); o = np.full((140, 320, 3), pal[0])
+    for n in range(8): o[90:132, 36 + 32 * n:60 + 32 * n] = pal[RAGNAROK()[:, 12 * n:12 * n + 12].repeat(2, 0).repeat(2, 1)]
+   
+    o[4:46, 16:304] = pal[JOTUN().repeat(2, 0).repeat(4, 1)]; o[56:77, 64:256] = pal[SMALL().repeat(2, 1)]; Image.fromarray(o).resize((1280, 560), 0).save(BUILD / "logo.png")

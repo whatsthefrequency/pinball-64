@@ -4,7 +4,8 @@
 
 THREE    = 3                    ; so many times over the bridge, or on the hammer
 SAVED    = 200                  ; a ball that is lost so soon is given back; 25 a second
-FURY     = 1000                 ; Ragnarok, 25 a second
+FURY     = 1062                 ; Ragnarok, 25 a second
+OMEN     = 125                  ; it begins with its name across the table, 50 a second. The game stands still
 
 .segment "BSS"
 lamp_col:   .res LAMPS          ; colour of each lamp now
@@ -18,7 +19,9 @@ runes:      .res 1              ; a bit for each stone
 crossed:    .res 1
 struck:     .res 1
 goals:      .res 1              ; bits: runes, bridge, hammer, giant
+level:      .res 1              ; how many of them: the colours of the table
 fury:       .res 2              ; time left of Ragnarok
+omen:       .res 1              ; frames left of its name
 save:       .res 1              ; time left in which a lost ball is given back
 saving:     .res 1              ; 1 = this one is
 fresh:      .res 1              ; 1 = the ball has not been in play yet
@@ -40,6 +43,7 @@ goals_again:
         sta crossed
         sta struck
         sta goals
+        sta level
         rts
 
 goals_ball:                     ; a new ball
@@ -60,6 +64,8 @@ goals_frame:
         lda frames
         and #1
         bne @lamps
+        lda omen                ; (not while the game stands still)
+        bne :+
         lda save
         beq :+
         dec save
@@ -102,8 +108,15 @@ goals_frame:
         jmp show_score
 :       lda lamps_due
         beq @later
-        lda #0
+        lda $d011               ; a long frame: they can wait for the next one
+        bmi :+
+        lda $d012
+        cmp #180
+        bcs @later
+:       lda #0
         sta lamps_due
+        lda #TITLES/2
+        sta $de00
         jmp show_lamps
 @later: rts
 
@@ -137,102 +150,7 @@ next_hint:
         jmp say
 
 ; ---------------------------------------------------------------------------
-show_lamps:
-        ldx #LAMPS-1
-:       lda lamp_off,x
-        sta lamp_new,x
-        dex
-        bpl :-
-        lda state               ; nobody plays
-        cmp #OVER
-        bcs @chase
-        lda fury
-        ora fury+1
-        beq @each
-@chase: lda frames              ; all of them, one after the other
-        lsr
-        lsr
-        lsr
-        and #3
-        sta p0
-        ldx #LAMPS-1
-:       txa
-        and #3
-        cmp p0
-        beq :+
-        jsr lamp_on
-:       dex
-        bpl :--
-        jmp @saved
-@each:  ldx #5
-:       lda runes
-        and bit_of,x
-        beq :+
-        jsr lamp_on
-:       dex
-        bpl :--
-        lda crossed
-        ldx #6
-        jsr count_lamps
-        lda struck
-        ldx #9
-        jsr count_lamps
-        ldy #3
-:       lda goals
-        and bit_of,y
-        beq :+
-        ldx shield_of,y
-        jsr lamp_on
-:       dey
-        bpl :--
-        lda goals
-        and #8
-        bne :+
-        lda frames
-        and #16
-        beq @saved
-:       ldx #12
-        jsr lamp_on
-@saved: lda save
-        beq @compare
-        lda frames
-        and #8
-        beq @compare
-        ldx #17
-        jsr lamp_on
-@compare:
-        ldx #LAMPS-1
-:       lda lamp_new,x
-        cmp lamp_col,x
-        beq :+
-        sta lamp_col,x
-        lda #1
-        sta lamp_dirty
-:       dex
-        bpl :--
-        rts
-lamp_on:
-        lda lamp_lit,x
-        sta lamp_new,x
-        rts
-; A of the three lamps from X are on, and the next one blinks
-count_lamps:
-        sta p0
-        ldy #0
-@next:  cpy p0
-        bcc @on
-        bne @no
-        lda frames
-        and #16
-        beq @no
-@on:    jsr lamp_on
-@no:    inx
-        iny
-        cpy #THREE
-        bcc @next
-        rts
 bit_of:    .byte 1, 2, 4, 8, 16, 32
-shield_of: .byte 13, 14, 15, 16
 
 ; ---------------------------------------------------------------------------
 ; Something is done: bit X of the shield, message A
@@ -240,6 +158,7 @@ done:   pha
         lda goals
         ora bit_of,x
         sta goals
+        inc level
         lda #1
         sta lamps_due
         lda #FX_GOAL
@@ -254,6 +173,8 @@ done:   pha
         sta fury
         lda #>FURY
         sta fury+1
+        lda #OMEN
+        sta omen
         lda #FX_ROAR
         jsr fx
         lda #M_RAGNAROK
@@ -278,6 +199,8 @@ show_message:
 @second:
         lda (goal_ptr),y
         ALL_SCREENS $4000+40+26-14, y
+        lda #1                  ; (the bar of the plunger may have been there)
+        sta $d800+40+26-14,y
         dey
         cpy #14
         bcs @second
@@ -418,36 +341,6 @@ enter:  lda by+1
         jsr say
 @more:  lda #$10
         jmp add_hundreds
-
-; It spits the ball out
-spit:   lda #<MOUTH_X
-        sta bx
-        lda #>MOUTH_X
-        sta bx+1
-        lda #<MOUTH_Y
-        sta by
-        lda #>MOUTH_Y
-        sta by+1
-        lda #0
-        sta lost
-        sta state
-        sta vy
-        sta vx
-        lda #>2800
-        sta vy+1
-        lda score               ; to the side a little, who knows how much
-        lsr
-        lsr
-        lsr
-        lsr
-        eor frames
-        and #7
-        sec
-        sbc #4
-        asl
-        sta vx+1
-        lda #FX_LAUNCH
-        jmp fx
 
 ; A frame on the bridge
 ride:   jsr physics_flippers

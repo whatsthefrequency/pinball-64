@@ -3,11 +3,11 @@
 Table: x 0..128 from left to right, y 0..256 from the far end to the drain, one unit = one cell of the bounce map.
 A real table is 51 x 107 cm, so a unit is 4 mm.
 """
-import math, os, pathlib
+import collections, functools, math, os, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
-NTSC = bool(os.environ.get("NTSC")); CART = BUILD / (os.environ["NTSC"] if NTSC and os.environ["NTSC"] != "1" else "ntsc") if NTSC else BUILD          # NTSC=1: the cartridge for American machines
+NTSC = bool(os.environ.get("NTSC")); CART = BUILD / (os.environ["NTSC"] if NTSC and os.environ["NTSC"] != "1" else "ntsc") if NTSC else BUILD / os.environ.get("CART", "")          # NTSC=1: the cartridge for American machines
 BALL = 3.6                                        # radius of the ball
 
 # ------------------------------------------------------------------ the table. Everything the ball can hit
@@ -18,9 +18,11 @@ mirror = lambda p: (2 * MIDDLE - p[0], p[1])
 MOUTH = (49, 69)                                  # Jotun's mouth: here the far wall is open, and MOUTH_DEEP further away
 MOUTH_DEEP = 4
 HAMMER, HAMMER_R = (50, 124), 6.5                 # Thor's hammer on its rock
-BUMPERS = [(29, 59), (49, 46), (42, 82)]; BUMPER_R = 7.5
+BUMPERS = [(31, 60), (47, 44), (40, 81)]; BUMPER_R = 7.5
+LANE = (74, 98)                                   # the lanes up the sides: from y, to y
 APRON = [(LEFT, 214), (46, 245)]
-ISLAND = [(82.5, 90), (100, 90), (100, 62), (88, 50), (69.5, 62)]     # the rock that carries the bridge, right of it and behind it
+ROAD_X, ROAD_WIDE, FUNNEL = 76, 7, (89, 93)   # the bridge at its beginning: middle, how far its sides are from there, the end of its right side
+def island(): return [(ROAD_X + ROAD_WIDE, 90), (100, 90), (100, 62), (88, 50), (ROAD_X - ROAD_WIDE, 62)]     # the rock that carries the bridge, right of it and behind it
 
 
 def shapes():
@@ -32,21 +34,21 @@ def shapes():
         s += [([m((14.5, 178)), m((14.5, 201))], 1.4, WALL, 4), ([m((14.5, 201)), m((34.5, 219))], 1.4, WALL, 4),      # down to the flipper
               ([m(APRON[0]), m(APRON[1])], 1.2, WALL, 5), ([m(APRON[1]), m((46, 262))], 1.2, WALL, 0),               # what is lost at the side rolls down here, under the flipper to the hole in the middle
               ([m((27, 172)), m((27, 192)), m((40, 204))], 1.4, SLING, 5),
-              ([m((16, 72)), m((16, 104))], 1.4, WALL, 5),              # a lane up the side ...
-              ([m((3.5, 114)), m((3.5, 126)), m((9.5, 124.5))], .8, WALL, 7)]       # ... and what falls down it is sent to the middle
+              ([m((16, LANE[0])), m((16, LANE[1]))], 1.4, WALL, 5)]             # a lane up the side: what falls down it lands on the upper flipper
     s += [([c], BUMPER_R, BUMPER, 8) for c in BUMPERS] + [([HAMMER], HAMMER_R, WALL, 0)]
-    s += [([(63.5, 104), (69.5, 90)], 1.2, WALL, 5), ([(86.5, 94), (82.5, 88)], 1.2, WALL, 5), ([(69.5, 90), (69.5, 62)], 1.2, WALL, 0)]                            # the bridge's left side
-    s += [([a, b], 1.2, WALL, 0) for a, b in zip(ISLAND, ISLAND[1:])] + [([(82.5, 90), (82.5, 66)], 1.2, WALL, 0)]
+    a, b = ROAD_X - ROAD_WIDE, ROAD_X + ROAD_WIDE
+    s += [([(a - 6, 104), (a, 90)], 1.2, WALL, 5), ([FUNNEL, (b, 88)], 1.2, WALL, 5), ([(a, 90), (a, 62)], 1.2, WALL, 0)]                            # the bridge's left side
+    s += [([a, b], 1.2, WALL, 0) for a, b in zip(island(), island()[1:])] + [([(b, 90), (b, 66)], 1.2, WALL, 0)]
     return s
 
 
 # Three rune stones at each side
-STONES = [(x, y) for x in (LEFT, 113) for y in (131, 145, 159)]
+STONES = [(x, y + k) for x, y in ((LEFT, 143), (113, 142)) for k in (0, 12, 24)]
 STONE_LONG, STONE_DEEP = 11, 2.5
 
 # ------------------------------------------------------------------ the bridge: in at the middle, up, over the lane on the right, and down to the right flipper
-BRIDGE = [(76, 88, 0), (76, 77, 4), (76, 68, 8), (79, 59, 11), (88, 52, 13), (100, 50, 13.5), (113, 53, 13.5), (123.5, 63, 13.5), (129, 78, 13.5), (129.5, 100, 13), (129.5, 124, 12), (129.5, 148, 10.5), (127, 163, 10), (117, 171, 9.5), (106, 172.5, 8), (97.5, 176, 5.5), (95.5, 184, 0)]
-BRIDGE_IN = (70, 82, 88)                          # caught between these x, above this y
+BRIDGE = [(76, 92, 0), (76, 77, 4), (76, 68, 8), (79, 59, 11), (88, 52, 13), (100, 50, 13.5), (113, 53, 13.5), (123.5, 63, 13.5), (129, 78, 13.5), (129.5, 100, 13), (129.5, 124, 12), (129.5, 148, 10.5), (127, 163, 10), (117, 171, 9.5), (106, 172.5, 8), (97.5, 176, 5.5), (95.5, 184, 0)]
+BRIDGE_IN = (70, 82, 92)                          # caught between these x, above this y
 
 
 def bridge(n):
@@ -72,20 +74,28 @@ LAMPS += [(disc(polar(HAMMER, 13, a), 3.6, 14), 4, 1) for a in (145, 90, 35)]   
 LAMPS += [(arrow(59, 27, 11, 13), 2, 7)]                                                                # 12 the mouth
 LAMPS += [(disc(polar(SHIELD, 11, a), 5, 14), 4, 7) for a in (225, 315, 135, 45)]   # 13-16 the shield: runes, bridge, hammer, giant
 LAMPS += [(disc((MIDDLE, 233), 5.5, 14), 2, 7)]                                                          # 17 the ball is saved
+OFF = [2] * 9 + [4] * 3 + [2] + [4] * 4 + [2]; ON = [3] * 6 + [7] * 3 + [7] * 3 + [7] + [3, 5, 7, 1] + [5]     # runes, bridge, hammer, mouth, shield (runes, bridge, hammer, giant), saved
+LAMPS = [(o, off, on) for (o, _, _), off, on in zip(LAMPS, OFF, ON)]
 
-# The left flipper; the right one is its mirror image, and another pair further up is the same. Angles in degrees below level
-UP_PIVOT = (16, 107)
-PIVOT, LONG, BASE_R, TIP_R, REST, UP = (37, 222), 17, 3.0, 1.8, 28, -24
+# A left flipper; the right one is its mirror image. rest, up: angles in degrees below level. room: how far above its pivot the map round it starts
+class Flipper(collections.namedtuple("Flipper", "pivot long base_r tip_r rest up room")):
+    def angle(self, pose): return math.radians(self.rest + (self.up - self.rest) * pose / (POSES - 1))
+    def end(self, pose, more=0): a = self.angle(pose); return self.pivot[0] + (self.long + more) * math.cos(a), self.pivot[1] + (self.long + more) * math.sin(a)
+LOWER = Flipper((37, 222), 17, 3.0, 1.8, 28, -24, 18)
+UPPER = Flipper((5, 123), 18, 2.5, 1.6, 61, -8, 10)        # the upper right one, right under its lane: a soft launch comes to it, and it shoots at the bridge. See shots.py
+HANGING = Flipper((3, 104), 18, 2.5, 1.6, 90 - UPPER.up, 90 - UPPER.rest, 8)       # the upper left one hangs along the wall. A full launch rolls past it: it knocks the ball to Thor's hammer or up to the giant.
+                                                  # Its angles are those of the other one with x and y swapped, so it needs no maps of its own
 POSES, STEPS = 12, 4                              # positions of a flipper; small steps a frame. One position a step
 SHOWN = (0, 4, 8, 11)                             # the positions that are drawn
-angle = lambda pose: math.radians(REST + (UP - REST) * pose / (POSES - 1))
 START = (120.5, 237.4)
 
+SUN = (.75, .45, -.75)                            # where the light on everything goes: to the right, away from the player, down. The ball's shadow too
+
 # ------------------------------------------------------------------ the camera
-ALONG, ASIDE = 40, 7
+ALONG, ASIDE = 64, 7
 WIDE, HIGH, F, SQUEEZE = 320, 184, 300, .9365     # the picture: 23 rows below the score. F: pixels at distance 1. A C64 pixel's width / height
 SIDE = 3.0                                        # units between the places sideways
-FLIPPER_PLACES, UP_PLACES = 13, 31                # from the first ones along, the lower and the upper flippers can be seen
+FLIPPER_PLACES, UP_PLACES = 20, 50                # from the first ones along, the lower and the upper flippers can be seen
 THIRDS = (1, 3, 5)                                # places aside that the flippers are drawn for: from the ones next to them they look the same
 
 
@@ -104,7 +114,25 @@ def camera(i, j):
     return 64 + (j - ASIDE // 2) * SIDE, aim + far * math.cos(a), far * math.sin(a), a
 
 
-def pairs(): return (("up", UP_PIVOT, UP_PLACES), ("low", PIVOT, FLIPPER_PLACES))
+def pairs(): return (("up", (HANGING, UPPER), UP_PLACES), ("low", (LOWER, LOWER), FLIPPER_PLACES))       # left, right (seen in the mirror)
+SHAPES = dict(low=7, up=17)                       # so many sets of flippers are drawn: each is used from a few places along, that see it nearly the same
+BELOW = 48                                        # they are rendered so many lines above and below the picture too
+
+
+@functools.cache
+def groups(name):
+    """Which places along share a set of flippers -> [(first, last, the one it is drawn for)]. None goes over the edge of a part"""
+    two, places = next((t, p) for n, t, p in pairs() if n == name); edges = {p for p in PARTS if 0 < p < places}
+    def looks(i): return [c for k, f in enumerate(two) for pose in SHOWN for a, b in [(seen(i, 3, *(mirror(q) if k else q), 2)[:2] for q in (f.pivot, f.end(pose, f.tip_r)))] for c in (b[0] - a[0], b[1] - a[1])]
+    look = [looks(i) for i in range(places)]; far = lambda a, b: sum((u - v) ** 2 for u, v in zip(look[a], look[b]))
+    def one(a, b): return min((sum(far(i, k) for i in range(a, b)), k) for k in range(a, b))
+    best = {0: (0, [])}
+    for n in range(SHAPES[name]):
+        best = {b: min((best[a][0] + c, best[a][1] + [(a, b - 1, k)]) for a in best if a < b and b - a < 12 and not any(a < e < b for e in edges) for c, k in [one(a, b)]) for b in range(1, places + 1) if any(a < b and b - a < 12 and not any(a < e < b for e in edges) for a in best)}
+    return best[places][1]
+
+
+def near_upper(x, y): f = HANGING if x < MIDDLE else UPPER; return f.pivot[1] - 6 < y < f.pivot[1] + 15 and not 27 < x < 86          # time to flip
 
 
 def seen(i, j, x, y, z=0):
@@ -116,24 +144,31 @@ def seen(i, j, x, y, z=0):
 
 # Where the ball's middle is when it hits a rune stone, and last the hammer: x from, to, y from, to
 def targets():
-    face = STONE_DEEP + BALL + 1.4; end = {131: (-10, 7), 145: (-7, 7), 159: (-7, 10)}; near = HAMMER_R + BALL + 1.4
-    return [((LEFT, LEFT + face) if x == LEFT else (x - face, x)) + (y + end[y][0], y + end[y][1]) for x, y in STONES] + [(HAMMER[0] - near, HAMMER[0] + near, HAMMER[1] - near, HAMMER[1] + near)]
+    face = STONE_DEEP + BALL + 1.4; end = [(-10, 6), (-6, 6), (-6, 10)]; near = HAMMER_R + BALL + 1.4
+    return [((LEFT, LEFT + face) if x == LEFT else (x - face, x)) + (y + end[k % 3][0], y + end[k % 3][1]) for k, (x, y) in enumerate(STONES)] + [(HAMMER[0] - near, HAMMER[0] + near, HAMMER[1] - near, HAMMER[1] + near)]
 
 
-# Where the ball is seen behind something that is higher: x from, to, y from, to. The floor there has to be blue or black
-BEHIND = [(42, 58, 98, 119), (84, 124, 22, 46)]
+# Where the ball can be behind something that is higher: x from, to, y from, to. There the C64 hides it behind the two light
+# colours, so what is behind the ball is drawn in the two dark ones (tools/hidden.py works out which is which, dot by dot)
+BEHIND = [(114, 127, 40, 230), (78, 127, 6, 64), (42, 58, 98, 119), (22, 40, 39, 54), (39, 57, 22, 37), (33, 49, 57, 74)]
 MOUTH_AT = ((MOUTH[0] + MOUTH[1]) / 2, 14)        # it spits the ball out here
 EYES = [(49, -14, 21), (69, -14, 21)]
 
+WEAKEST, EACH = 6536, 21                         # speed of the shortest pull of the plunger, what each frame of it adds. A launch is always the same for the same pull: these numbers are from a search, together with the places of the flippers and the bumpers
+SOFT_PULL = 6                                     # the plunger, pulled so many frames of 26 or fewer: a soft launch, green in its bar. More is yellow
 LETTER = 196                                      # in the first band, the letters and digits start at this character
 LAMP_CELLS = 56                                   # a picture has room for so many characters with lamps
 # Next to the score: two lines of 14 letters. The first four say what is still to be done, in the order of the shield's lamps
 MESSAGES = dict(HINT="HIT THE SIX/RUNE STONES", HINT_BRIDGE="SHOOT THE/RAINBOW BRIDGE", HINT_HAMMER="STRIKE THORS/HAMMER", HINT_GIANT="FEED THE GIANT/THE BALL",
                 RUNES="ALL RUNES LIT!", CROSSED="BRIDGE CROSSED", BRIDGE="THE BRIDGE/IS YOURS!", THUNDER="THUNDER!", HAMMER="THE HAMMER/IS YOURS!", EATEN="SWALLOWED!", RAGNAROK="RAGNAROK!/FIVE TIMES ALL",
-                SAVED="BALL SAVED/SHOOT AGAIN", TILT="T I L T/JOTUN IS AWAKE", OVER="GAME OVER/SPACE TO PLAY", START="HOLD SPACE/AND LET GO", GROWL="JOTUN GROWLS/STOP NUDGING")
+                SAVED="BALL SAVED/SHOOT AGAIN", TILT="T I L T/JOTUN IS AWAKE", OVER="GAME OVER/FIRE OR SPACE", START="HOLD TO LAUNCH/FIRE OR SPACE", GROWL="JOTUN GROWLS/STOP NUDGING")
 
-HALF = ALONG // 2                                 # the near and the far half of the pictures have characters of their own
-SHARED = [0, 6, 8]                                # the three colours of the whole picture: black, the blue floor, orange
+PARTS = (0, 20, 42, 64)                           # the pictures from each of these places along have characters of their own: in three banks of the VIC. In the first the lower flippers can be seen
+part = lambda i: sum(i >= p for p in PARTS[1:-1])
+# The floor and the walls: blue and orange. Only in Ragnarok they run through eight others, 16 frames each: ember, fire, bronze, moss, forest, steel, ice, purple
+SHADES = [(6, 8)] + [(2, 10), (2, 8), (9, 8), (9, 5), (11, 5), (11, 14), (6, 14), (4, 10)]
+def shade(level, frames): return SHADES[0 if level < 4 else 1 + (frames >> 4 & 7)]
+SHARED = [0, 6, 8]                                # the three colours of the whole picture: black, blue, orange. Each character has one more
 
 
 if __name__ == "__main__":

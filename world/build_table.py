@@ -23,7 +23,9 @@ bpy.ops.wm.read_factory_settings(use_empty=True); scene = bpy.context.scene; ran
 # (r, g, b in sRGB, 1 = shines by itself: always exactly this colour). Names of C64 colours are exactly those
 C64 = dict(zip("black white red cyan purple green blue yellow orange brown pink dark grey lime sky silver".split(), PALETTE_RGB.tolist()))
 MATS = {k: (tuple(v / 255 for v in c), 1) for k, c in C64.items()}
-MATS |= {"g_stone": ((.72, .42, .22), 0), "g_dark": ((.46, .25, .12), 0), "g_pale": ((.95, .66, .40), 0), "fire": ((.93, .60, .22), 1), "ice": ((.75, 1, 1), 0), "rock": ((.62, .34, .18), 0)}
+LIT = "yellow orange red blue purple green cyan brown silver".split()                                       # these take light and shadow; p_... is the pure colour
+MATS |= {"p_" + k: MATS[k] for k in LIT}; MATS |= {k: (tuple(min(1, c * 1.02) for c in MATS[k][0]), 0) for k in LIT}
+MATS |= {"g_stone": ((.80, .45, .20), 0), "g_dark": ((.50, .26, .12), 0), "g_pale": ((1, .75, .42), 0), "rock": ((.70, .38, .18), 0), "fire": ((.93, .60, .22), 1), "ice": ((.75, 1, 1), 0)}
 lin = lambda c: c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
 _mats = {}
 def mat(name):
@@ -101,7 +103,8 @@ def band(points, a, b, m, dz=0):
 # ------------------------------------------------------------------ the table
 def inner(grow=0):
     """The outer wall's inside, from the bottom left round the far end to the bottom right"""
-    p = [(LEFT - grow, 262)]
+    a, b = config.HANGING.pivot[1] - 3.5, config.HANGING.end(0)[1] + 3; deep = 4.5 * max(0, 1 - grow / 6)     # a niche that the hanging flipper rests in
+    p = [(LEFT - grow, 262), (LEFT - grow, b), (LEFT - grow - deep, b - 1), (LEFT - grow - deep, a + 1), (LEFT - grow, a)]
     for cx, a in ((LEFT + CORNER, 180), (RIGHT - CORNER, 270)): p += [(cx + (CORNER + grow) * math.cos(math.radians(a + 90 * i / 16)), TOP + CORNER + (CORNER + grow) * math.sin(math.radians(a + 90 * i / 16))) for i in range(17)]
     return p + [(RIGHT + grow, 262)]
 flat(inner(1), "blue", 0)
@@ -117,9 +120,9 @@ wall(inner, [(0, 0, None), (0, 5, "black"), (.2, 6, "yellow"), (1.4, 6.3, "yello
 # what is painted on the floor -----------------------------------------------
 cx, cy = config.SHIELD; R = config.SHIELD_R; M = config.MIDDLE
 def both(points): return points, [config.mirror(p) for p in points]
-for side in both([(LEFT, 60), (14, 60), (14, 108), (LEFT, 113)]): flat(side, "purple", .04)                       # the lanes at the sides
+for side in both([(LEFT, config.LANE[0] - 12), (14, config.LANE[0] - 12), (14, config.LANE[1] + 6), (LEFT, config.LANE[1] + 11)]): flat(side, "purple", .04)                       # the lanes at the sides
 for x in (8.6, 107.4):
-    for y in (72, 84, 96): flat([(x, y - 5), (x + 4.6, y + 1), (x + 4.6, y + 4), (x, y - 2), (x - 4.6, y + 4), (x - 4.6, y + 1)], "yellow", .08)
+    for y in range(config.LANE[0], config.LANE[1] + 6, 11): flat([(x, y - 5), (x + 4.6, y + 1), (x + 4.6, y + 4), (x, y - 2), (x - 4.6, y + 4), (x - 4.6, y + 1)], "yellow", .08)
 for side in both([(LEFT, 169), (13, 175), (13, 202), (35, 222), (35, 256), (LEFT, 256)]): flat(side, "red", .04); stroke(side[:4], 1.2, "black", .06, False)     # where the ball is lost, and the metal below
 for side in both([(16, 176), (25, 171), (25.5, 193), (38, 206), (36, 217), (16, 200)]): flat(side, "purple", .04)
 for m in (lambda p: p, config.mirror): flat([m((20.5, 180)), m((24, 187)), m((20.5, 185.5)), m((17, 187))], "yellow", .09); art([m(p) for p in ((5, 186), (12, 186), (8.5, 194))], "black", .09, 0)
@@ -161,16 +164,16 @@ for p in config.BUMPERS:
 lava = [(41, 5), (77, 5), (74, 14), (69, 19), (71, 30), (66, 26), (59, 38), (52, 26), (47, 30), (49, 19), (44, 14)]
 art(lava, "red", .07, 1.1); flat([(50, -2), (68, -2), (66, 12), (59, 17), (52, 12)], "yellow", .1)
 # the bridge's colours lead up to it
-RAINBOW = (("red", 2.2), ("orange", 1.2), ("yellow", 2.2), ("blue", 1), ("cyan", 2.2), ("black", .6), ("purple", 1.4))     # a shared colour between any two others
+HALF_ROAD = config.ROAD_WIDE - 1.1; RAINBOW = [("p_" + c, HALF_ROAD * 2 * w) for c, w in (("red", .25), ("orange", .09), ("yellow", .17), ("green", .19), ("blue", .11), ("purple", .19))]
 def rainbow(points):
-    at = -5.4
+    at = -HALF_ROAD
     for c, w in RAINBOW: band(points, at, at + w, c); at += w
 approach = [(65 + 11 * math.sin(min(1, i / 14) * math.pi / 2), 138 - i * 2.6, .08) for i in range(20)]
 band(approach, -6, 6, "black")
 for e in (-5.6, 4.2): band(approach, e, e + 1.4, "yellow", .03)
 for y in range(80, 230, 24): art([(120.5, y - 6), (124, y + 2), (120.5, y), (117, y + 2)], "yellow", .08, 0)
 stroke([(116.5, 256), (116.5, 66)], .7, "purple", .06, False); stroke([(124.5, 256), (124.5, 66)], .7, "purple", .06, False)
-for outline, off, _ in config.LAMPS: flat(outline, list(C64)[off], .3); stroke(outline, 1.0, "black", .33)
+for outline, off, _ in config.LAMPS: flat(outline, "p_" + list(C64)[off], .3); stroke(outline, 1.0, "black", .33)
 
 # what stands on it ----------------------------------------------------------
 for pts, r, kind, high in config.shapes():
@@ -183,9 +186,9 @@ for pts, r, kind, high in config.shapes():
         slab(round_bar(pts, r), 0, 1.6, "black", "black"); slab(round_bar(pts, r), 1.6, high - .6, "white", "white"); slab(round_bar(toward(.92), r), high - .6, high, "red", "red"); art(toward(.62), "orange", high + .06, .9); flat(toward(.2), "yellow", high + .12)
         for q in pts: slab(disc(q, 1.2, 10), high, high + 1, "yellow", "yellow")
     else: slab(round_bar(pts, r), 0, high - 1, "orange", "orange"); slab(round_bar(pts, r * .75), high - 1, high, "yellow", "yellow")
-for m in (lambda p: p, config.mirror):
-    for _, p, _ in config.pairs(): slab(disc(m(p), config.BASE_R), 0, 3.4, "black", "red"); slab(disc(m(p), 1.5), 0, 4.2, "white", "white")   # the flippers turn on these
-    for p in ((16, 71), (14.5, 176.5)): post(m(p), 1.9)
+for side, m in enumerate((lambda p: p, config.mirror)):
+    for _, two, _ in config.pairs(): f = two[side]; slab(disc(m(f.pivot), f.base_r), 0, 3.4, "black", "red"); slab(disc(m(f.pivot), f.base_r / 2), 0, 4.2, "white", "white")   # the flippers turn on these
+    for p in ((16, config.LANE[0] - 1), (14.5, 176.5)): post(m(p), 1.9)
 for x, y in config.STONES:                        # rune stones, with a rune each
     left = x == LEFT; d = config.STONE_DEEP; h = config.STONE_LONG / 2; x1 = x + d if left else x - d
     slab([(x, y - h), (x1, y - h), (x1, y + h), (x, y + h)], 0, 9, "black", "yellow"); f = x1 + (.08 if left else -.08)
@@ -202,18 +205,18 @@ for s in (-1, 1): box(hx + s * 5.8, hy, 4, 1.2, 3.4, 6.5, "yellow", "yellow")
 box(hx, hy, 10.2, 1.2, 1.2, 6, "orange", "orange"); box(hx, hy, 12.4, 1.35, 1.35, .9, "black", "black"); box(hx, hy, 16, 1.7, 1.7, 1.4, "yellow", "yellow")
 
 # the rock that carries the bridge, and the bridge
-isle = [(83.2, 89.5), (99.5, 89.5), (99.5, 62.5), (88, 51), (70.5, 62.5), (82, 68)]
+side = config.ROAD_X + config.ROAD_WIDE; isle = [(side + .7, 89.5), (99.5, 89.5), (99.5, 62.5), (88, 51), (config.ROAD_X - config.ROAD_WIDE + 1, 62.5), (side - .5, 68)]
 slab(isle, 0, 4.5, "orange", "black"); flat([(85, 87.5), (97.5, 87.5), (97.5, 63), (88, 55), (85, 64)], "blue", 4.6)
-stroke([(82.5, 90), (100, 90), (100, 62), (88, 50)], 1.6, "yellow", 5, False)
-line((99.8, 90), (99.8, 104), 2.6, "orange", 4.6); slab(round_bar([(100, 72), (100, 104)], 1.4), 0, 4.8, "orange", "yellow")
+stroke([(side, 90), (100, 90), (100, 62), (88, 50)], 1.6, "yellow", 5, False)
+line((99.8, 90), (99.8, config.LANE[1]), 2.6, "orange", 4.6); slab(round_bar([config.mirror((16, y)) for y in config.LANE], 1.4), 0, 4.8, "orange", "yellow")
 for k, (x, y, r) in enumerate(((92, 80, 4.5), (91.5, 67, 5.5))): rock((x, y, 6), (r, r, 7 - k), "ice", 70 + k, .3, 1); art(disc((x, y), r + 1.2, 10), "white", 4.7, .8)
 road, _ = config.bridge(100); cutoff = 46; r0 = [(x, y, z + .4) for x, y, z in road[:cutoff + 1]]; rails = road[cutoff:97]
 rainbow(r0)
-for e in (-5.3, 5.3):
+for e in (.1 - HALF_ROAD, HALF_ROAD - .1):
     tube(offset(r0, e, 2.6), .75, "yellow"); side = offset(r0, e); bm = bmesh.new(); v = [[bm.verts.new((x, -y, z)) for z in (max(0, h - 1.4), h + 2.2)] for x, y, h in side]
     for a, b in zip(v, v[1:]): bm.faces.new((a[0], a[1], b[1], b[0]))
     add("side", bm, ("orange" if e < 0 else "black",))
-for i in range(4, cutoff, 9): q = offset(r0, 5.9, 0)[i], offset(r0, -5.9, 0)[i]; [slab(disc((x, y), 1, 8), 0, z + 3.6, "orange", "white") for x, y, z in q if x < 95]
+for i in range(4, cutoff, 9): q = offset(r0, HALF_ROAD + .5, 0)[i], offset(r0, -HALF_ROAD - .5, 0)[i]; [slab(disc((x, y), 1, 8), 0, z + 3.6, "orange", "white") for x, y, z in q if x < 92]
 for e in (-3, 3): tube(offset(rails, e, 1.2), .6, "yellow")
 for i in range(3, len(rails), 5):                 # hoops under the rails
     a, b = offset(rails, -3, 1.2)[i], offset(rails, 3, 1.2)[i]; m = [(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] - 3 * math.sin(math.pi * f)) for f in (0, .2, .5, .8, 1)]; tube(m, .5, "orange")
@@ -231,15 +234,15 @@ for s in (1, -1):
     for k in range(3): rock((64 + (45 + 8 * k) * s, -1 + 5 * k, 7), (4.2, 6, 4), "g_pale", 30 + k + 4 * s, .1, 1)
 
 # ------------------------------------------------------------------ the flippers
-def flipper(pose, p, right):
-    a = config.angle(pose); t = (p[0] + config.LONG * math.cos(a), p[1] + config.LONG * math.sin(a)); m = config.mirror if right else lambda q: q
-    return [slab(round_bar([m(p), m(t)], config.BASE_R, config.TIP_R), 0, 3, "red", "red", "flipper"), slab(round_bar([m(p), m(t)], config.BASE_R - 1, config.TIP_R - .7), 3, 3.4, "white", "white", "flipper")]
+def flipper(pose, f, right):
+    p, t = f.pivot, f.end(pose); m = config.mirror if right else lambda q: q
+    return [slab(round_bar([m(p), m(t)], f.base_r, f.tip_r), 0, 3, "red", "red", "flipper"), slab(round_bar([m(p), m(t)], f.base_r - 1, f.tip_r - .7), 3, 3.4, "white", "white", "flipper")]
 
 # ------------------------------------------------------------------ light and camera
 def sun(power, colour, direction):
-    l = bpy.data.lights.new("sun", "SUN"); l.energy, l.color, l.angle = power, colour, .02
+    l = bpy.data.lights.new("sun", "SUN"); l.energy, l.color, l.angle = power, colour, .05
     o = bpy.data.objects.new("sun", l); o.rotation_euler = Vector(direction).to_track_quat("-Z", "Y").to_euler(); scene.collection.objects.link(o)
-sun(3.2, (1, .95, .85), (.55, .75, -1)); sun(1.0, (1, .5, .25), (-1, .3, -.25))
+sun(4.2, (1, .97, .9), config.SUN); sun(.5, (1, .6, .4), (-1, .5, -.5)); sun(.3, (.7, .8, 1), (0, .9, -.25))
 w = scene.world = bpy.data.worlds.new("w"); w.use_nodes = True; w.node_tree.nodes["Background"].inputs[0].default_value = (0, 0, 0, 1)
 r = scene.render; r.resolution_x, r.resolution_y, r.resolution_percentage = config.WIDE, config.HIGH, 100; r.pixel_aspect_x, r.pixel_aspect_y = 1, 1 / config.SQUEEZE
 r.image_settings.file_format = "PNG"; r.engine = "BLENDER_EEVEE"; scene.view_settings.view_transform = "Standard"
@@ -254,12 +257,18 @@ for d in ("frames/table", "flippers"): os.makedirs(os.path.join(OUT, d), exist_o
 def shoot(n, name):
     x, y, z, a = config.camera(n // config.ASIDE, n % config.ASIDE); cam.location = (x, -y, z); cam.rotation_euler = (math.pi / 2 - a, 0, 0)
     r.filepath = os.path.join(OUT, name); bpy.ops.render.render(write_still=True)
+if "--depth" in argv:
+    m = bpy.data.materials.new("far"); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); o = nt.nodes.new("ShaderNodeOutputMaterial"); e = nt.nodes.new("ShaderNodeEmission"); d = nt.nodes.new("ShaderNodeCameraData"); k = nt.nodes.new("ShaderNodeMath"); k.operation = "MULTIPLY"; k.inputs[1].default_value = 1 / 400
+    nt.links.new(d.outputs["View Z Depth"], k.inputs[0]); nt.links.new(k.outputs[0], e.inputs["Color"]); nt.links.new(e.outputs[0], o.inputs[0]); scene.view_layers[0].material_override = m
+    scene.view_settings.view_transform = "Raw"; r.image_settings.color_mode = "BW"; r.image_settings.color_depth = "16"; r.filter_size = 0; scene.eevee.taa_render_samples = 1; os.makedirs(os.path.join(OUT, "depth"), exist_ok=True)
+    for n in todo: shoot(n, f"depth/{n:03d}.png")
+    sys.exit(0)
 for n in todo: shoot(n, f"frames/table/{n:03d}.png")
 for o in scene.collection.objects: o.hide_render = o.type == "MESH"
-r.film_transparent = True; r.image_settings.color_mode = "RGBA"
-for name, pivot, places in () if "table" in argv else config.pairs():
+r.resolution_y = config.HIGH + 2 * config.BELOW; r.film_transparent = True; r.image_settings.color_mode = "RGBA"
+for name, two, places in () if "table" in argv else config.pairs():
     for p in config.SHOWN:
-        pair = flipper(p, pivot, False) + flipper(p, pivot, True)
+        pair = flipper(p, two[0], False) + flipper(p, two[1], True)
         for n in todo:
-            if n // config.ASIDE < places and n % config.ASIDE in config.THIRDS: shoot(n, f"flippers/{name}.{n:03d}.{p}.png")
+            if n // config.ASIDE in [g[2] for g in config.groups(name)] and n % config.ASIDE in config.THIRDS: shoot(n, f"flippers/{name}.{n:03d}.{p}.png")
         for o in pair: o.hide_render = True

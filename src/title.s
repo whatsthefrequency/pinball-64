@@ -39,6 +39,11 @@ title_boot:
         sta best_name,x
         dex
         bpl :-
+        ldx #LOW_SIZE           ; the tables that are in low memory
+:       lda low_tables-1,x
+        sta LOW_AT-1,x
+        dex
+        bne :-
 title_start:
         lda #0
         sta $d015
@@ -48,6 +53,7 @@ title_start:
         sta tilted
         sta shake
         sta said
+        sta level
         sta rail
         sta fury
         sta fury+1
@@ -103,22 +109,7 @@ title_frame:
         rts
 :       lda fire_new
         beq title_top
-        lda #0                  ; play: the sprites are the ball's and the flippers' again
-        sta $d015
-        sta $d017
-        sta $d01d
-        sta $d010
-        sta low_on
-        sta logo_on
-        lda #%01111000
-        sta $d01c
-        lda #NONE
-        sta last_i
-        ldx #7
-:       lda sprite_colour,x
-        sta $d027,x
-        dex
-        bpl :-
+        jsr own_sprites         ; play
         lda #0                  ; the same key pulls the plunger, but not yet
         sta joy
         jmp game_init
@@ -153,6 +144,103 @@ title_top:
         sta low_on
         rts
 wide_x: .byte 40, 88, 136, 184, 232, <280
+
+; The sprites are the ball's and the flippers' again
+own_sprites:
+        lda #0
+        sta $d015
+        sta $d017
+        sta $d01d
+        sta $d010
+        sta low_on
+        sta logo_on
+        lda #3                  ; the letters were where the ball is, in the middle part
+        sta logo_due
+        lda #%01111000
+        sta $d01c
+        lda #NONE
+        sta last_i
+        ldx #7
+:       lda sprite_colour,x
+        sta $d027,x
+        dex
+        bpl :-
+        rts
+
+; Ragnarok begins: its name is hammered on to the table, a letter every fourth frame. -> C = 1: the ball and the flippers are away
+OMEN_BACK = 25                  ; they come back so long before the game goes on
+OMEN_Y    = 101                 ; between two band edges
+omen_frame:
+        ldx omen
+        dec omen
+        cpx #OMEN
+        bne :+
+        lda #2
+        sta logo_due
+        lda #0
+        sta $d015
+        sta ball_on
+        sta low_on
+@big:   sec
+        rts
+:       cpx #OMEN_BACK
+        bcc @out
+        bne :+
+        jsr own_sprites
+        clc
+@out:   rts
+:       lda logo_on             ; not loaded yet
+        beq @big
+        lda #0
+        sta $d01b
+        sta $d01d
+        lda #$ff
+        sta $d017
+        sta $d01c
+        lda #%10000000
+        sta $d010
+        lda frames              ; a glint runs over them
+        lsr
+        and #31
+        sta p0
+        ldx #7
+        ldy #14
+:       lda word_x,x
+        sta $d000,y
+        lda #OMEN_Y
+        sta $d001,y
+        lda #7
+        sta $d027,x
+        txa
+        clc
+        adc #LOGO_SHAPE
+        ALL_SCREENS $43f8, x
+        dey
+        dey
+        dex
+        bpl :-
+        ldx p0
+        cpx #8
+        bcs :+
+        lda #1
+        sta $d027,x
+:       sec
+        lda #OMEN-8
+        sbc omen
+        bcs :+
+        lda #0
+:       lsr
+        lsr
+        tax
+        cpx #8
+        bcc :+
+        ldx #8
+:       lda letters_on,x
+        sta $d015
+        sec
+        rts
+word_x:     .byte 60, 92, 124, 156, 188, 220, 252, <284
+letters_on: .byte 0, 1, 3, 7, 15, 31, 63, 127, 255
 
 ; Player number `page` of the best: place, score and name at the top of the screen
 show_best:
@@ -202,6 +290,7 @@ last_ball:
         lda #0
         sta fury
         sta fury+1
+        sta level
         ldx #0
         ldy #0                  ; Y: place, X: its score
 @place: lda best_score,x        ; less than this score? Equal is not enough
@@ -334,27 +423,213 @@ name_frame:
 ; The main program: the logo's shapes for both halves of the table, instead of the flippers'
 load_logo:
         ldx #0
+        lda logo_due
+        cmp #2
+        beq @word
+        bcs @ball
 :
 .repeat 4, K
         lda logo + K*224,x
         sta FLIPPERS + K*224,x
-        sta FLIPPERS + OTHER*256 + K*224,x
+        sta FLIPPERS + $4000 + K*224,x
+        sta FLIPPERS + $8000 + K*224,x
 .endrepeat
         inx
         cpx #224
         bne :-
+        beq @loaded
+@ball:
+.repeat MID_BALLS, K
+        lda $4e00 + (.ident(.sprintf("MID_SIZE_%d", K)))*256,x
+        sta $8000 + (.ident(.sprintf("MID_PAGE_%d", K)))*256,x
+.endrepeat
+        inx
+        bne @ball
+        stx logo_due
+        rts
+@word:
+.repeat 4, K
+        lda word + K*224,x
+        sta FLIPPERS + K*224,x
+        sta FLIPPERS + $4000 + K*224,x
+        sta FLIPPERS + $8000 + K*224,x
+.endrepeat
+        inx
+        cpx #224
+        bne @word
+@loaded:
         ldx #11
 :       lda #NONE
         sta slot_shape,x
         lda #62
         sta slot_rows,x
         sta slot_rows+12,x
+        sta slot_rows+24,x
         dex
         bpl :-
         lda #0
         sta logo_due
         lda #1
         sta logo_on
+        rts
+
+; The colours of the lamps as they should be now
+show_lamps:
+        ldx #LAMPS-1
+:       lda lamp_off,x
+        sta lamp_new,x
+        dex
+        bpl :-
+        lda state               ; nobody plays
+        cmp #OVER
+        bcs @chase
+        lda fury
+        ora fury+1
+        beq @each
+@chase: lda frames              ; all of them, one after the other
+        lsr
+        lsr
+        lsr
+        and #3
+        sta p0
+        ldx #LAMPS-1
+:       txa
+        and #3
+        cmp p0
+        beq :+
+        jsr lamp_on
+:       dex
+        bpl :--
+        jmp @saved
+@each:  ldx #5
+:       lda runes
+        and bit_of,x
+        beq :+
+        jsr lamp_on
+:       dex
+        bpl :--
+        lda crossed
+        ldx #6
+        jsr count_lamps
+        lda struck
+        ldx #9
+        jsr count_lamps
+        ldy #3
+:       lda goals
+        and bit_of,y
+        beq :+
+        ldx shield_of,y
+        jsr lamp_on
+:       dey
+        bpl :--
+        lda goals
+        and #8
+        bne :+
+        lda frames
+        and #16
+        beq @saved
+:       ldx #12
+        jsr lamp_on
+@saved: lda save
+        beq @compare
+        lda frames
+        and #8
+        beq @compare
+        ldx #17
+        jsr lamp_on
+@compare:
+        ldx #LAMPS-1
+:       lda lamp_new,x
+        cmp lamp_col,x
+        beq :+
+        sta lamp_col,x
+        lda #1
+        sta lamp_dirty
+:       dex
+        bpl :--
+        rts
+lamp_on:
+        lda lamp_lit,x
+        sta lamp_new,x
+        rts
+; A of the three lamps from X are on, and the next one blinks
+count_lamps:
+        sta p0
+        ldy #0
+@next:  cpy p0
+        bcc @on
+        bne @no
+        lda frames
+        and #16
+        beq @no
+@on:    jsr lamp_on
+@no:    inx
+        iny
+        cpy #THREE
+        bcc @next
+        rts
+shield_of: .byte 13, 14, 15, 16
+
+; It spits the ball out
+spit:   lda #<MOUTH_X
+        sta bx
+        lda #>MOUTH_X
+        sta bx+1
+        lda #<MOUTH_Y
+        sta by
+        lda #>MOUTH_Y
+        sta by+1
+        lda #0
+        sta lost
+        sta state
+        sta vy
+        sta vx
+        lda #>2800
+        sta vy+1
+        lda score               ; to the side a little, who knows how much
+        lsr
+        lsr
+        lsr
+        lsr
+        eor frames
+        and #7
+        sec
+        sbc #4
+        asl
+        sta vx+1
+        lda #FX_LAUNCH
+        jmp fx
+
+; While the plunger is pulled: how far, next to the score. 13 blocks, two frames each. A soft launch is green, more is yellow
+POWER_AT = $4000+26
+show_power:
+        lda #50                 ; it stays 2 seconds
+        sta said
+        ldx #13
+:       lda text_power,x
+        ALL_SCREENS POWER_AT, x
+        dex
+        bpl :-
+        lda charge
+        clc
+        adc #1
+        lsr
+        sta p0                  ; blocks
+        lda #0
+        ALL_SCREENS POWER_AT+40+13
+        ldx #12
+@block: lda #BLOCK
+        ALL_SCREENS POWER_AT+40, x
+        lda #6                  ; blue: not yet
+        cpx p0
+        bcs @set
+        lda #7
+        cpx #(SOFT_PULL+1)/2
+        bcs @set
+        lda #5
+@set:   sta $d800+40+26,x
+        dex
+        bpl @block
         rts
 
 first_scores: .byte $00,$00,$03, $00,$00,$02, $00,$00,$01

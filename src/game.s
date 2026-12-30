@@ -4,13 +4,13 @@
 ; Left and right move the flippers, up both; so do the two shift keys. Down or fire pulls the plunger, letting go launches.
 ; Fire while the ball is on the table nudges it. Too much of that wakes Jotun.
 
-; A to all four screens
+; A to all six screens
 .macro ALL_SCREENS AT, INDEX
-.repeat 4, K
+.repeat 6, K
     .ifblank INDEX
-        sta AT + K .mod 2 * $400 + K / 2 * $8000
+        sta AT + K .mod 2 * $400 + K / 2 * $4000
     .else
-        sta AT + K .mod 2 * $400 + K / 2 * $8000,INDEX
+        sta AT + K .mod 2 * $400 + K / 2 * $4000,INDEX
     .endif
 .endrepeat
 .endmacro
@@ -24,8 +24,7 @@
         TITLE
 .endenum
 BALLS_EACH = 3
-WEAKEST = 6500                  ; launch: speed of the shortest pull
-PULL    = 26                    ; frames of a full pull; each adds 28
+PULL    = 26                    ; frames of a full pull; each adds EACH to the speed, WEAKEST
 NUDGE   = 100                   ; how much a nudge adds to the tilt: 256 is too much, 25 a second are forgotten
 WARNING = 150
 OVER_TIME = 150                 ; "game over", 1/12 second each. Then the title
@@ -84,18 +83,37 @@ game_frame:
         sta $de00
         jsr title_frame
         lda state               ; a game has just begun?
-        bne :+
+        bne @quiet
         jmp @on
-:       jsr shaking
-        jmp @sound
+@quiet: jsr shaking
+        jmp game_sound
 @game:  lda low_on
+        beq @moved
+        lda v_i                 ; the camera has moved: the upper flippers have to be there before the beam, the ball can take longer than that
+        eor last_i
+        sta view_new
+        lda v_j
+        eor last_j
+        ora view_new
+        sta view_new
         beq :+
-        jsr upper_flippers      ; as they were, in case the new places come late
-:       jsr controls
+        ldx #0
+        jsr draw_flipper
+        ldx #1
+        jsr draw_flipper
+:       jsr upper_flippers
+@moved: jsr controls
         lda #0
         sta hit
         sta hard
-        lda state
+        lda omen                ; Ragnarok begins
+        beq :+
+        lda #TITLES/2
+        sta $de00
+        jsr omen_frame
+        bcs @quiet
+        jmp @on                 ; the ball and the flippers are there again, but nothing moves yet
+:       lda state
         bne @paused
         lda rail
         beq :+
@@ -107,6 +125,7 @@ game_frame:
         jsr plunger
         bcs @held               ; the ball lies on the plunger, and that is pulled
         jsr physics
+        jsr unstick
         lda fresh               ; it comes on to the table: from now on it is saved for a while
         beq :+
         lda gate
@@ -146,6 +165,8 @@ game_frame:
         bne @wait
         cmp #EATEN
         bne :+
+        lda #TITLES/2
+        sta $de00
         jsr spit
 @wait:  jmp @on
 :       lda saving
@@ -182,7 +203,7 @@ game_frame:
         lda #TITLES/2
         sta $de00
         jsr title_start
-        jmp @sound
+        jmp game_sound
 @new:   jsr game_init
 @on:    jsr shaking
         ldy #0                  ; do the flippers have to be placed anew?
@@ -220,12 +241,53 @@ game_frame:
         cmp #145
         bcc :+
         jsr lower_flippers
-:       jsr camera
+:       lda painting            ; the main program has the last rows' colours left, in a race with the beam: it does the rest after them
+        sta owed
+        beq game_rest
+        rts
+game_rest:
+        jsr camera
         jsr glare
         jsr events
-@sound: jsr goals_frame
+game_sound:
+        jsr goals_frame
         jsr sound_frame
         jmp music_frame
+
+; The ball lies still for 2.5 seconds, balanced on something: the table shakes by itself. Not if a flipper is held, or at the lower ones
+unstick:
+        lda button
+        ora button+1
+        bne @moves
+        lda gate
+        beq @moves
+        lda by+1
+        cmp #200
+        bcs @moves
+        ldx vx+1                ; slower than 256 both ways?
+        inx
+        cpx #2
+        bcs @moves
+        ldx vy+1
+        inx
+        cpx #2
+        bcs @moves
+        inc lying
+        bpl @out
+        lda #>-2500
+        sta vy+1
+        lda frames
+        and #4
+        sec
+        sbc #2
+        sta vx+1
+        lda #8
+        sta shake
+        lda #FX_NUDGE
+        jsr fx
+@moves: lda #0
+        sta lying
+@out:   rts
 
 ; ---------------------------------------------------------------------------
 ; Fire while the ball is on the table: a push up and to the side. Left or right with it says to which side; else away from
@@ -329,7 +391,7 @@ glare:  lda tilted
         lda v_j
         cmp #ASIDE/2
         bne @no
-        lda flip_req            ; (a picture is being drawn)
+        lda painting            ; (the next picture's colours are on their way)
         bne @no
         lda timer
         lsr
@@ -446,7 +508,10 @@ plunger:
         cmp #PULL
         bcs :+
         inc charge
-:       jsr in_lane             ; it goes down with the plunger
+:       lda #TITLES/2
+        sta $de00
+        jsr show_power
+        jsr in_lane             ; it goes down with the plunger
         lda charge
         lsr
         lsr
@@ -482,7 +547,7 @@ plunger:
         sta vy+1
 :       sec
         lda vy
-        sbc #28
+        sbc #EACH
         sta vy
         bcs :+
         dec vy+1
@@ -690,7 +755,12 @@ place_ball:
         sta ball_hi
         ora flip_hi
         sta $d010
-        txa                     ; 4 sprites for each size, from $4e00
+        ldy v_part              ; 4 sprites for each size, from $4e00
+        dey
+        bne :+
+        ldy ball_mid,x          ; under the cartridge are only 5 of them
+        bne ball_ptr
+:       txa
         asl
         asl
         clc
@@ -725,7 +795,10 @@ ball_ptr:
         bpl @high
         ldx #0
 @seen:  stx $d01b
-        sty ball_on
+        lda logo_due            ; (are its shapes being loaded again?)
+        beq :+
+        ldy #0
+:       sty ball_on
         rts
 
 ; ---------------------------------------------------------------------------
@@ -739,7 +812,7 @@ ball_ptr:
         lsr
         lsr
         clc
-        adc chunk_of,x
+        adc #SHAPES
         lsr
 .if .xmatch({PTR}, {m_ptr})
         sta bank
@@ -778,11 +851,14 @@ ball_ptr:
         sta from+13
         ora #1
         sta from+19
-        lda SHAPE               ; the pictures of the far half are in the other VIC bank
-        cmp #HALF*3
-        lda slot_hi,y
+        lda slot_hi,y           ; the parts of the table are in different VIC banks
+        ldx SHAPE
+        cpx #SHAPE_1
         bcc :+
-        ora #OTHER
+        adc #$3f                ; (carry is set)
+        cpx #SHAPE_2
+        bcc :+
+        adc #$3f
 :       sta from+5
         sta from+11
         sta from+17
@@ -797,18 +873,15 @@ ball_ptr:
         sta from+22
         tya
         pha
-        ldx SHAPE
-        cpx #HALF*3             ; (the slot is another place in the other bank)
+        cpx #SHAPE_1            ; (the slot is another place in each bank)
+        bcc :+
+        adc #11
+        cpx #SHAPE_2
         bcc :+
         adc #11
 :       pha
-        tya
-        and #2
-        cmp #2                  ; a lower flipper: all of it
-        lda #62
-        bcs :+
         lda rows_of,x
-:       sta new+1
+        sta new+1
         pla
         tax
         lda slot_rows,x         ; what was there has to go too
@@ -874,13 +947,23 @@ draw_flipper:
         lda place_lo,y
         clc
         adc v_j
-        tay
+        sta p0
+        lda place_hi,y
+        adc #0
+        ldy p0
         cpx #2
         bcs @low
+        lsr                     ; from picture 256 on, the second half of the tables
+        bcs @far
         lda up_xl,y
         cpx #0
         beq @x
         lda up_xr,y
+        jmp @x
+@far:   lda up_xl+256,y
+        cpx #0
+        beq @x
+        lda up_xr+256,y
         jmp @x
         ; too far away
 @hide:  txa
@@ -932,10 +1015,13 @@ draw_flipper:
         ora p2
         sta flip_hi,y
 
-        lda v_i                 ; which shape?
-        asl
-        adc v_i
-        ldy v_j
+        ldy v_i                 ; which shape?
+        lda shape_up,y
+        cpx #2
+        bcc :+
+        lda shape_low,y
+        clc
+:       ldy v_j
         adc third_of,y
         sta shape
         txa
@@ -980,14 +1066,30 @@ flip_have:  tya
         lda slot_y0,y
         sta p1
         lda slot_y1,y
-        pha
+        sta p2
+        ldy v_i                 ; its shape is for a few places along: so much lower from this one
+        lda drop_1,y
+        cpx #1
+        beq :+
+        lda drop_0,y
+        bcc :+
+        lda drop_2,y
+:       sta drop
         txa
         asl
         tay
-        pla
-        sta at_y+1,y
+        clc
+        lda p2
+        adc drop
+        bcc :+
+        lda #255
+        clc
+:       sta at_y+1,y
         lda p1
-        sta at_y,y
+        adc drop
+        bcc :+
+        lda #255
+:       sta at_y,y
         lda p0
         sta at_shape,y
         clc
@@ -999,13 +1101,17 @@ flip_have:  tya
 preload_flippers:
         ldx #3
 pre_each:  stx m_k
-        lda n_i
+        ldy n_i
+        tya
         cmp places,x
         bcc :+
         jmp pre_next
-:        asl
-        adc n_i
-        ldy n_j
+:       lda shape_up,y
+        cpx #2
+        bcc :+
+        lda shape_low,y
+        clc
+:       ldy n_j
         adc third_of,y
         sta m_shape
         txa
@@ -1051,7 +1157,6 @@ pre_next:  ldx m_k
         jmp pre_each
 :       rts
 places:   .byte UP_PLACES, UP_PLACES, LOW_PLACES, LOW_PLACES
-chunk_of: .byte UP, UP, LOW, LOW
 which:    .byte 0, 0, 1, 1
 keep:     .byte %01100000, %00011000, %01100000, %00011000
 bits_l:   .byte 0, %00001000, %00010000, %00011000
@@ -1103,11 +1208,8 @@ title_low:
         sta $d001,y
         lda small_x,x
         sta $d000,y
-        lda #1                  ; PINBALL is white, BX3D cyan
-        cpx #5
-        bcc :+
-        lda #3
-:       sta $d027,x
+        lda #1                  ; white
+        sta $d027,x
         txa
         clc
         adc #LOGO_SHAPE+LOGO_WIDE
@@ -1115,7 +1217,7 @@ title_low:
         dey
         dey
         dex
-        bpl :--
+        bpl :-
         lda #%10000000
         sta $d010
         lda #$ff
@@ -1133,7 +1235,8 @@ slot_shape: .res 12
 slot_pose:  .res 12
 slot_y0:    .res 12
 slot_y1:    .res 12
-slot_rows:  .res 24             ; last byte that is used in a slot, in each of the two VIC banks
+slot_rows:  .res 36             ; last byte that is used in a slot, in each of the three VIC banks
+lying:      .res 1              ; frames that the ball has not moved
 view_new:   .res 1              ; not 0 = another picture or jolt than in the frame before
 last_i:     .res 1
 last_j:     .res 1

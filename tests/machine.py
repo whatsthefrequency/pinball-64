@@ -2,7 +2,7 @@
 import functools, pathlib, re, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 import numpy as np
-import config
+import config, mkcrt
 from cpu6502 import CPU
 
 # Cycles per opcode; branches count 1 more when taken, page crossings are ignored.
@@ -24,7 +24,7 @@ class Game(CPU):
     def __init__(self, delay=2):
         ram = bytearray(65536); prog = (config.CART / "main.bin").read_bytes(); ram[0x800:0x800 + len(prog)] = prog
         super().__init__(ram); self.bank = 0; self.sid = []; self.asked = []; self.delay = delay; self.worst = 0; self.rom = rom(); ram[0xDC00] = 0x7F; self.keys = (); self.lines = 0xFF
-        self["v_i"] = self["loading"] = self["last_i"] = 255; a = labels()["slot_shape"]; ram[a:a + 12] = b"\xff" * 12; a = labels()["slot_rows"]; ram[a:a + 24] = b"\x3e" * 24
+        self["v_i"] = self["loading"] = self["last_i"] = 255; a = labels()["slot_shape"]; ram[a:a + 12] = b"\xff" * 12; a = labels()["slot_rows"]; ram[a:a + 36] = b"\x3e" * 36; at = mkcrt.TITLES * 8192 + labels()["low_tables"] - 0x8000; size = 256 - 49; ram[0x700:0x700 + size] = self.rom[at:at + size]; ram[0x500:0x600] = bytes(k >> 4 for k in range(256))
         for r in ("physics_init", "sound_init", "game_init"): self.call(r)
         self["v_i"], self["v_j"] = self["w_i"], self["w_j"]; a = labels()["best_score"]; ram[a:a + 9] = bytes((0, 0, 3, 0, 0, 2, 0, 0, 1))      # without the title screen
 
@@ -57,7 +57,7 @@ class Game(CPU):
     def frame(self, joy=0):
         """One interrupt at the bottom of the screen, with the joystick held like this. -> cycles"""
         self.asked.append((self["w_i"], self["w_j"]))
-        if len(self.asked) > self.delay: self["v_i"], self["v_j"] = self.asked.pop(0)
+        if len(self.asked) > self.delay: self["v_i"], self["v_j"] = self.asked.pop(0); self["v_part"] = config.part(self["v_i"])
         if self.asked: self["n_i"], self["n_j"] = self.asked[0]; self.call("preload_flippers")               # as the main program does
         self.word("frames", self.word("frames") + 1); self.m[0xDC00] = 0x7F ^ joy; c = self.call("game_frame"); self.worst = max(self.worst, c); return c
     def frames(self, n, joy=0):

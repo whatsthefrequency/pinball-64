@@ -20,6 +20,7 @@ LABELS = {n: int(a, 16) for a, n in re.findall(r"^al (\w+) \.(\w+)$", (config.CA
 
 
 TITLE = 5                                         # state
+FLOOR, LIGHT = 16, 17                             # the two colours that change: numbers of their own here
 
 
 class Live:
@@ -43,6 +44,7 @@ class Live:
         """From the title screen into the game"""
         while self["state"] == TITLE: self.frame(16 * (self["logo_on"] and self["frames"] >> 2 & 1))
         for _ in range(12): self.frame(0)
+    def poke(self, name, *values): self.mon.cmd(f"> ${LABELS[name]:04x} " + " ".join(f"{b:02x}" for b in values))
     def picture(self, name): self.mon.cmd(f'screenshot "{OUT / name}.png" 2'); return np.asarray(Image.open(OUT / f"{name}.png").convert("RGB"))
     def close(self): self.mon.s.sendall(b"quit\n"); self.vice.wait(20)
     def __getitem__(self, name): return self.m[LABELS[name]]
@@ -64,16 +66,16 @@ def expected(i, j, poses, jolt, lamps):
     if n not in views:
         c = enc["colors"][v].copy()
         for cell, lamp, _ in lit[v]: c[cell] = lamps[lamp]
-        views[n] = decode_index(enc["screens"][v], c, enc["charset"][i // config.HALF], enc["shared"])
-    out = np.zeros((184, 340), np.uint8); out[:, jolt:320 + jolt] = views[n]
+        views[n] = decode_index(enc["screens"][v], c, enc["charset"][config.part(i)], np.array([0, FLOOR, LIGHT])).astype(int)
+    out = np.zeros((184, 340), int); out[:, jolt:320 + jolt] = views[n]
     for name, _, places in config.pairs():
         if i >= places or not poses: continue
-        data, xs = pairs[name]
         for side in (0, 1):
-            x = xs[side][v] * 2 - 24 + jolt; at = (i * 3 + mkcrt.third(j)) * 1024 + side * 512 + shown_of[poses[side]] * 128
-            if xs[side][v] == 0: continue
-            for half in (0, 1):
-                s = np.frombuffer(data[at + 64 * half:at + 64 * half + 64], np.uint8); y = int(s[63]) - 66; code = (s[:63].reshape(21, 3, 1) >> np.array([6, 4, 2, 0]) & 3).reshape(21, 12).repeat(2, 1)
+            x, both = mkcrt.flipper_at(pairs, name, i, j, side, shown_of[poses[side]])
+            if x == 0: continue
+            x = x * 2 - 24 + jolt
+            for half, (y, shape) in enumerate(both):
+                s = np.frombuffer(shape, np.uint8); y -= 66; code = (s.reshape(21, 3, 1) >> np.array([6, 4, 2, 0]) & 3).reshape(21, 12).repeat(2, 1)
                 for r in range(21):
                     for c in range(24):
                         if code[r, c] and 0 <= y + r < 184 and 0 <= x + 24 * half + c < 320: out[y + r, x + 24 * half + c] = mkcrt.BLADE[[0, 0, 2, 1][code[r, c]]]
@@ -86,32 +88,35 @@ def robot(g, held):
     if g["state"] > 3: return 16 * (g["frames"] >> 2 & 1)              # its name is AAA
     if g["rail"]: return 0
     if g["state"] or x > 115 and y > 228: return 2 if g["charge"] < 16 + 4 * g["ball_no"] - 2 and not g["state"] else 0
-    for i in (0, 1): held[i] = max(0, held[i] - 1) or (12 if (208 < y < 236 or 95 < y < 118) and (x < 58) == (i == 0) and random.random() < .2 else 0)
+    for i in (0, 1): held[i] = max(0, held[i] - 1) or (12 if (208 < y < 236 or config.near_upper(x, y)) and (x < 58) == (i == 0) and random.random() < .2 else 0)
     return 4 * (held[0] > 0) + 8 * (held[1] > 0)
 
 
 def main(script, *rest):
-    g = Live(); [f.unlink() for f in OUT.glob("0*.png")]; log = []; bad = good = 0; rgb = {}; off = []; since = 0; gaps = {}; held = [0, 0]; random.seed(int(os.environ.get("SEED", 1)))
+    g = Live(); [f.unlink() for f in OUT.glob("0*.png")]; log = []; bad = good = 0; rgb = {}; off = []; since = 0; gaps = {}; seen_shades = {}; held = [0, 0]; random.seed(int(os.environ.get("SEED", 1)))
     title = script == "title"
     if not title: g.start()
+    if "GOALS" in os.environ: g.poke("goals", 15 >> 4 - int(os.environ["GOALS"])); g.poke("level", int(os.environ["GOALS"])); g.poke("fury", 0, 4 * (os.environ["GOALS"] == "4")); g.poke("omen", 125 * (os.environ["GOALS"] == "4"))       # so many things done already
     if script in ("robot", "title"): todo = [0 if title else None] * int(rest[0]); rest = rest[1:]
     else: todo = [sum(KEYS[k] for k in keys) for keys, count in re.findall(r"([A-Z.]+)(\d+)", script) for _ in range(int(count))]
     every = int(rest[0]) if rest else 9; before = None
     try:
-        lamps = []
+        lamps = []; shades = []
         for n, joy in enumerate(todo, 1):
             v = g["v_i"], g["v_j"]; g.frame(robot(g, held) if joy is None else joy); spot = g.word("bx") / 256, g.word("by") / 256
-            since += 1; lamps = lamps[-7:] + [tuple(g.m[LABELS["lamp_col"]:LABELS["lamp_col"] + len(config.LAMPS)])]
+            since += 1; shades = shades[-2:] + [config.shade(g["level"], g["frames"])]; lamps = lamps[-7:] + [tuple(g.m[LABELS["lamp_col"]:LABELS["lamp_col"] + len(config.LAMPS)])]
             if v != before: gaps[since] = gaps.get(since, 0) + 1; since = 0; before = v
             log.append((*v, *spot, g["pose"], g["lost"], g.word("cam_i")))
             if n % every or n < 8 or v[0] == 255: continue
-            burning = (g["tilted"] or g["state"] == 2) and v == (39, 3); eyes = mkcrt.eyes() if burning else []
-            if (g["state"] == TITLE) != title: continue
-            im = g.picture(f"{n:05d}"); im = im[-221:-37] if len(im) == 272 else im[-208:-24]; im = im[:, 32:352]; want = expected(*v, None if title else (g["pose"], g.m[LABELS["pose"] + 1]), g["jolt"], lamps[-1]); ok = ~changing(v[0] * config.ASIDE + v[1], lamps, lamps[-1]); codes = im.astype(int) @ (65536, 256, 1)
+            burning = (g["tilted"] or g["state"] == 2) and v == (config.ALONG - 1, 3); eyes = mkcrt.eyes() if burning else []
+            if (g["state"] == TITLE) != title or len(set(shades)) > 1: continue        # (they are changing)
+            seen_shades[shades[0]] = seen_shades.get(shades[0], 0) + 1
+            im = g.picture(f"{n:05d}"); im = im[-221:-37] if len(im) == 272 else im[-208:-24]; im = im[:, 32:352]; big = g["omen"] >= 25 or g["logo_on"]; want = expected(*v, None if title or big else (g["pose"], g.m[LABELS["pose"] + 1]), g["jolt"], lamps[-1]); want[want == FLOOR], want[want == LIGHT] = shades[0]; ok = ~changing(v[0] * config.ASIDE + v[1], lamps, lamps[-1]); codes = im.astype(int) @ (65536, 256, 1)
             if title: ok[28:76, 14:306] = ok[92:120, 60:260] = False    # its name
+            if big and not title: ok[33:79, 34:286] = False                   # the name of Ragnarok
             for k in eyes: ok[k // 40 * 8:k // 40 * 8 + 8, k % 40 * 8:k % 40 * 8 + 16] = False
-            if g["ball_on"]:
-                x, y = g.word("sx") - 24, g["push"] - 66; ok[max(0, y - 1):max(0, y + 32), max(0, x - 1):x + 34] = False
+            if g["ball_on"] and not big:
+                x, y = g.word("sx") - 24, g["push"] - 66; ok[max(0, y - 1):max(0, y + 32), max(0, x - 1):x + 42] = False        # (with its shadow)
                 px, py, s = config.seen(*v, *spot, config.BALL + (mkcrt.physics.height(g.word("rs")) if g["rail"] else 0)); off.append((x + 11.5 - px, y + 10 - py))
             wrong = 0; where = []
             for c in range(16):
@@ -122,7 +127,7 @@ def main(script, *rest):
             if wrong: bad += 1; bad < 6 and print(f"frame {n} picture {v} positions {g['pose']} {g.m[LABELS['pose'] + 1]} jolt {g['jolt']}: {wrong} wrong pixels, lines and columns {np.min(where, 0).tolist()} to {np.max(where, 0).tolist()}")
             else: good += 1
         g.read(LABELS["worst"], LABELS["skipped"]); off = np.abs(np.array(off)) if off else np.zeros((1, 2))
-        print(f"{good} of {good + bad} pictures right; ball within {off.max(0).round(1).tolist()} pixels of its place; the interrupt ends at line {g['worst']} or earlier, {g['skipped']} frames left out; frames between new pictures {dict(sorted(gaps.items())[:6])}")
+        print(f"{good} of {good + bad} pictures right; ball within {off.max(0).round(1).tolist()} pixels of its place; the interrupt ends at line {g['worst']} or earlier, {g['skipped']} frames left out{", the beam won " + str(g["raced"]) + " times" if "raced" in LABELS else ""}; frames between new pictures {dict(sorted(gaps.items())[:6])}; colours of the table {seen_shades}")
     finally: g.close()
     json.dump(log, open(OUT / "log.json", "w")); return log
 

@@ -38,14 +38,14 @@ clr:    sta $0002,y
         sta $0288               ; screen page for the KERNAL editor
         jsr $ff8a               ; default vectors
         jsr $ff81               ; screen editor + VIC
-        ldy #0                  ; program: 8 KB from bank 0, 6 KB from bank 1 -> $0800
+        ldy #0                  ; program: 8 KB from bank 0, 7 KB from bank 1 -> $0800
         ldx #32
         jsr $0100+cp-stub
         lda #1
         sta $de00
         lda #$80
         sta $0100+src-stub+2
-        ldx #24
+        ldx #28
         jsr $0100+cp-stub
         jmp $0800
 cp:

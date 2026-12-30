@@ -163,51 +163,77 @@ step:   jsr move_flippers
         jsr touch
 
 @flippers:
-        ldx #FLIP_X
         lda by+1
         sec
         sbc #FLIP_Y
         cmp #32
-        bcc @near
-        ldx #UP_X               ; the upper pair moves like the lower one, so it has the same maps
-        lda by+1
-        sec
-        sbc #UP_Y
-        cmp #32
-        bcs @out
-@near:  sta flip_row
-        stx flip_left
+        bcs @upper
+        sta flip_row            ; the row it was in before either flipper touched it
         ldx #0
+        stx pair
         lda bx+1
+        sec
+        sbc #FLIP_X
         jsr flipper
         ldx #1
-        lda #MIRROR
+        lda #MIRROR-FLIP_X
         sec
         sbc bx+1
         jmp flipper
+@upper: ldx #3
+        stx pair
+        lda by+1
+        sbc #UP_Y               ; (carry is set)
+        sta flip_row
+        cmp #32
+        bcs @hangs
+        ldx #1
+        lda #MIRROR-UP_X+1      ; (carry is clear)
+        sbc bx+1
+        jsr flipper
+@hangs: lda bx+1                ; the upper left one: the right one's maps with x and y swapped, and the positions from the other end
+        sec
+        sbc #HANG_X
+        sta flip_row
+        cmp #32
+        bcs @out
+        lda #$83
+        sta pair
+        ldx #0
+        lda by+1
+        sbc #HANG_Y-1           ; (carry is clear)
+        jmp flipper
 @out:   rts
 
-; Flipper X, A = the ball's x in its own space
+; Flipper X, A = the ball's x in its map, flip_row = its y, pair: 0 = a lower one, 3 = upper right, $83 = upper left
 flipper:
-        sec
-        sbc flip_left
         cmp #32
-        bcs @no
-        sta p0
+        bcc @near
+        rts
+@near:  sta p0
         stx side
         lda pose,x
+        bit pair
+        bpl :+
+        eor #$ff
+        clc
+        adc #POSES              ; POSES - 1 - pose
+:       sta p1
         lsr
         lsr
         clc
-        adc #FLIPB
+        adc pair
+        and #7
+        tay
+        lda flip_bank,y
         sta $de00
-        lda pose,x
+        lda p1
         and #3
         asl
         asl
-        ora #$80
+        ora flip_page,y
         sta map+1
-        lda flip_row            ; the row it was in before either flipper touched it
+        lda flip_row
         lsr
         lsr
         lsr
@@ -230,17 +256,36 @@ flipper:
         ora #$10
         sta map+1
         lda (map),y
-        sta face
-        lda #0
-        sta surf
-        sta surf+1
+        bit pair
+        bpl :+
+        eor #$ff
+        clc
+        adc #17                 ; 16 - direction
+:       sta face
+        sty surf
+        sty surf+1
         lda going,x
         beq @still
+        lda p1
+        lsr
+        lsr
+        clc
+        adc #FLIPB
+        sta $de00
         lda map+1
-        eor #$30                ; $90 -> $a0
-        sta map+1
+        ora #$30                ; $b0 for the upper ones, $a0 for the lower
+        ldy pair
+        bne :+
+        eor #$10
+:       sta map+1
+        ldy #0
         lda (map),y             ; x 64
-        cmp #$80
+        bit pair
+        bpl :+
+        eor #$ff
+        clc
+        adc #1
+:       cmp #$80
         ror
         ror surf
         cmp #$80

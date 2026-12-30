@@ -7,11 +7,31 @@ and Ragnarok begins.
 
 ![The title screen: the camera sails over the table, with the name of the game in front](docs/title.gif)
 
-![The launch, the first rune and a shot at the rainbow bridge](docs/launch.gif)
+![Pulling the plunger with the power bar, and a launch all the way round. The new upper left flipper knocks the ball at Thor's hammer](docs/launch.gif)
 
-![Over the rainbow bridge and down the rails, then the third blow on Thor's hammer](docs/hammer.gif)
+![The new upper right flipper shoots the ball up the rainbow bridge, and it rolls down the rails](docs/bridge.gif)
+
+![Ragnarok: its name is hammered on to the table, which flashes through new colours](docs/ragnarok.gif)
 
 <sub>Recorded from the cartridge in VICE, played by the test robot.</sub>
+
+## What's new in 1.2
+
+**New**
+- Two new upper flippers. The right one catches a soft launch and can shoot at the rainbow bridge. The left one hangs along the wall: let the ball roll past, or knock it at Thor's hammer or up to the giant
+- A power bar when you pull the plunger. Green is a soft launch, yellow goes all the way round
+- Ragnarok now announces itself in big letters, and the whole table flashes through new colours
+
+**Better**
+- The ball rolls behind the bumpers and the rails too, not only the bridge and the hammer
+- New light, with real shadows, also under the ball
+- More detail, and a clearer rainbow road
+- The camera moves in smaller steps: 64 places along the table instead of 40
+- The rune stones, bumpers and lanes have moved, so every flipper has something to aim at
+- The texts mention the joystick too, not only the space bar
+
+**Fixed**
+- A ball that gets stuck is shaken loose
 
 **Download:** the cartridge is in the [latest release](https://github.com/whatsthefrequency/pinball-64/releases/latest).
 
@@ -50,16 +70,16 @@ They are kept until the machine is switched off.
 
 ## How it works
 
-The idea comes from Benj Edwards' [BX3D](https://www.bxfoundry.com/bx3d/) for the NES, see [Credits](#credits).
-Blender renders the table from 280 places, 40 along it and 7 to the side. `tools/encode.py` turns the pictures into characters
+The idea comes from Benj Edwards' BX3D for the NES, see [Credits](#credits).
+Blender renders the table from 448 places, 64 along it and 7 to the side. `tools/encode.py` turns the pictures into characters
 that they share, and the C64 draws a new one up to 25 times a second.
 
 | | |
 |---|---|
-| Screen | multicolour characters in 4 bands, each with its own 256; one set for the near half of the table and one for the far |
+| Screen | multicolour characters in 4 bands, each with its own 256; one set each for the near, the middle and the far part of the table |
 | Picture | 920 character codes and 920 colours, straight from cartridge ROM |
 | Tearing | the hidden screen is flipped in the border; colour RAM is rewritten just behind the beam |
-| Flippers, ball | sprites, rendered for each place of the camera. The four flippers share four sprites |
+| Flippers, ball | sprites, rendered as the camera sees them. The four flippers share four sprites |
 | Controls | read 50 times a second in the interrupt. A flipper moves in the same frame, also while a picture is being drawn |
 | Physics | four steps a frame against a map of the table's surfaces, made from the same shapes that Blender renders |
 | Lamps | 18, switched on by changing the colour of their characters |
@@ -75,7 +95,7 @@ The finished cartridge in `dist/` runs without that.
 - **Table and camera:** `tools/config.py` has the shapes, for the picture and the physics both. `world/build_table.py` has the looks. Then `make frames tiles all`.
 - **Rules and scores:** `src/goals.s`, then `make`. **Feel:** `tools/physics.py`.
 - **Tunes:** `tools/music.py`, then `make`. **Title screen:** `src/title.s` and `tools/logo.py`.
-- The cartridge has 7 of 128 chunks left.
+- The cartridge is full: something has to go before anything big can be added.
 
 `make test` runs the tests in a small 6502 emulator, whole games included. `python3 tools/live.py robot 700 4` plays the cartridge in VICE
 and compares what is on the screen with the pictures it should be, pixel by pixel.
@@ -88,10 +108,10 @@ Needs Blender, cc65, VICE, and Python 3.11+ with NumPy, Pillow, PyTorch and pyte
 **Idea, direction and supervision:** Kenneth Aastrøm ([@aastroem](https://github.com/aastroem)),
 [What's The Frequency](https://whatsthefrequency.no).
 
-**The technique:** [BX3D](https://www.bxfoundry.com/bx3d/) by Benj Edwards ([BX Foundry](https://www.bxfoundry.com),
+**The technique:** BX3D by Benj Edwards (BX Foundry,
 [@benj-edwards](https://github.com/benj-edwards)), an experimental 3D scene codec for the NES. Moving through a 3D world
 by way of pre-rendered views that share a library of tiles is his idea. This is a separate implementation for the C64; no code is shared.
-The BX3D in this game's name is a nod to that. The game is not made or endorsed by BX Foundry.
+The BX3D in this game's name is a nod to that.
 
 **Inspiration:** [Theatre of Magic](https://pinside.com/pinball/machine/theatre-of-magic) (Bally, 1995), for what makes a good table.
 The table, theme, graphics and music here are new.

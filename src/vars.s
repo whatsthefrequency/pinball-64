@@ -9,6 +9,8 @@ n_i:       .res 1               ; the one being drawn
 n_j:       .res 1
 v_scr:     .res 1               ; $d018 screen bits, $00 or $10
 n_scr:     .res 1
+v_part:    .res 1               ; which part of the table, and bank of the VIC, that is: 0, 1, 2
+n_part:    .res 1
 d018:      .res 4               ; per band
 src_base:  .res 1               ; where the drawing code reads and writes now
 dst_base:  .res 1
@@ -46,7 +48,7 @@ speed:     .res 2
 push:      .res 2
 side:      .res 1
 flip_row:  .res 1
-flip_left: .res 1
+pair:      .res 1
 map:       .res 2
 p0:        .res 1               ; products
 p1:        .res 1
@@ -90,3 +92,4 @@ fire_old:  .res 1               ; fire and down as they were
 fire_new:  .res 1               ; ... and which of them were pressed just now
 sx:        .res 2
 size:      .res 1
+drop:      .res 1

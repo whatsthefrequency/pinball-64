@@ -18,6 +18,7 @@ EDGE_MORE = 2 * NTSC
 .endif
 
 ; Branches in here must not cross a page: that would cost an extra cycle.
+.segment "INIT"
 .align 256
 ; Start CIA2 timer A at a fixed place in the raster line. Screen must be off.
 sync_timer:
@@ -61,6 +62,7 @@ sync_timer:
         rts
 
 .assert >* = >sync_timer, error, "sync_timer crosses a page"
+.segment "CODE"
 .align 256
 ; Enter with the interrupt taken two lines above the edge. Sprites steal up to 19 cycles at the end of
 ; every line they are on. So the delay is measured after the last of those that can come before the edge.
@@ -139,15 +141,18 @@ irq_flip:
         inc frames
         bne :+
         inc frames+1
-:       lda flip_req
+:       lda busy                ; (the last frame has not finished and needs its bank: a new picture can wait)
+        bne @same
+        lda flip_req
         beq @same
         lda n_i
         sta v_i
-        ldx #2                  ; VIC bank 1, or 3 for the far half
-        cmp #HALF
-        bcc @near
-        ldx #0
-@near:  stx $dd00
+        sec                     ; VIC bank 1, 2 or 3
+        lda #2
+        sbc n_part
+        sta $dd00
+        lda n_part
+        sta v_part
         lda n_j
         sta v_j
         lda n_scr
@@ -158,7 +163,7 @@ irq_flip:
         sta d018,x
         dex
         bpl :-
-        lda dst_base            ; $40, $44, $c0 or $c4: where the sprites' shapes are chosen
+        lda dst_base            ; $40, $44, $80 .. $c4: where the sprites' shapes are chosen
         ora #3
 .repeat 4, K
         sta .ident(.sprintf("ptr_u%d", K))+2
@@ -167,7 +172,23 @@ irq_flip:
 .endrepeat
         lda #0
         sta flip_req
-@same:  lda d018                ; band 0
+@same:  ldx #0                  ; the colours of the floor and the walls
+        lda level
+        cmp #4
+        bcc :+
+        lda frames              ; Ragnarok runs through eight others, three a second
+        lsr
+        lsr
+        lsr
+        lsr
+        and #7
+        tax
+        inx
+:       lda shade_1,x
+        sta $d022
+        lda shade_2,x
+        sta $d023
+        lda d018                ; band 0
         sta $d018
         lda #97                 ; the band edges can interrupt the game, if it takes long
         sta $d012
@@ -204,6 +225,10 @@ irq_flip:
 :       jmp $ea81
 @skip:  inc skipped
 .if NTSC
+        lda sixth               ; it has stood still now: the next time is put off
+        clc
+        adc #6
+        sta sixth
         jmp @again
 @still: lda low_on              ; only what the lower half of the screen has changed must be put back
         beq @out
@@ -218,10 +243,15 @@ irq_flip:
 @again: jsr upper_flippers
         jmp $ea81
 
+.segment "RODATA"
 band_set: .byte $08, $0a, $0c, $0e
+shade_1:  .byte SHADE_LIST_1
+shade_2:  .byte SHADE_LIST_2
+.segment "CODE"
 
 .segment "BSS"
 worst:    .res 1
+owed:     .res 1                ; 1 = the main program has to do the rest of the frame: game_rest
 skipped:  .res 1                ; for testing: frames left out
 busy:     .res 1
 .if NTSC

@@ -16,15 +16,17 @@ KICK_FROM = [0, 200, 900, 0]                      # but only if it hits them fas
 SOFT = 260                                        # slower than this it does not bounce, but rolls
 FASTEST = 7900
 NX = [round(127 * np.cos(i / 64 * 2 * np.pi)) for i in range(64)]; NY = [round(127 * np.sin(i / 64 * 2 * np.pi)) for i in range(64)]
-MAPS = {k: v.astype(int) for k, v in table.maps().items()}
-FX, FY = table.FLIP_X, table.FLIP_Y                                                           # the map round a flipper starts there ...
-UX, UY = FX + config.UP_PIVOT[0] - config.PIVOT[0], FY + config.UP_PIVOT[1] - config.PIVOT[1]  # ... and there for the upper ones
+MAPS, PAIRS = {}, []
+def use_table():
+    """Works out the maps of the table in config: as plain lists, those are quicker to look things up in. PAIRS: where the maps round the flippers start, the maps, whose they are (0 left, 1 right)"""
+    MAPS.update({k: v.astype(int).tolist() for k, v in table.maps().items()}); PAIRS[:] = [(*table.start(f), *(MAPS[f"{n}_{k}"] for k in ("near", "face", "arm")), sides) for n, f, sides in (("low", config.LOWER, (0, 1)), ("up", config.UPPER, (1,)), ("hang", config.HANGING, (0,)))]
+use_table()
 cut = lambda p, s: (abs(p) >> s) * (1 if p >= 0 else -1)                                       # towards zero, as the C64 does it
 
 
 # On the bridge the ball runs along a line of 128 points. How fast: 4096 = one of their distances in a step, as on the table
 ROAD, LONG = config.bridge(127); GAP = LONG / 127
-STEEP = 160                                       # how hard it is to climb, as GRAVITY
+STEEP = 120                                       # how hard it is to climb, as GRAVITY
 def slope():
     """What the bridge does to the speed in a frame, at each of its points"""
     return [max(-127, min(127, round((GRAVITY * (b[1] - a[1]) - STEEP * (b[2] - a[2])) / math.dist(a, b)))) for a, b in zip(ROAD, ROAD[1:])] + [0]
@@ -59,21 +61,21 @@ class Ball:
             self.pose[i] += m; self.moves[i] = m
         self.x += self.vx >> 4; self.y += self.vy >> 4
         if self.y >= 252 * 256: self.lost = True; return
-        x, y = self.x >> 8, self.y >> 8; near = MAPS["near"][y, x]
+        x, y = self.x >> 8, self.y >> 8; near = MAPS["near"][y][x]
         if near:
-            face = MAPS["face"][y, x]; k = face >> 6
+            face = MAPS["face"][y][x]; k = face >> 6
             if k != GATE or self.gate:
                 hard = self.touch(near, face, BOUNCE[k], KICK[k], KICK_FROM[k] if KICK[k] else 32767)
                 if hard: self.hits.append((k, x, y, hard))
-        y, left = (self.y >> 8) - FY, FX
-        if not 0 <= y < 32: y, left = (self.y >> 8) - UY, UX
-        if 0 <= y < 32:
-            for i in (0, 1):
+        for left, top, nears, faces, arms, sides in PAIRS:
+            y = (self.y >> 8) - top
+            if not 0 <= y < 32: continue
+            for i in sides:
                 mx = self.x if not i else 2 * config.MIDDLE * 256 - 1 - self.x; x = (mx >> 8) - left
                 if 0 <= x < 32:
-                    p = self.pose[i]; near = MAPS["flip_near"][p, y, x]
+                    p = self.pose[i]; near = nears[p][y][x]
                     if near:
-                        hard = self.touch(near, MAPS["flip_face"][p, y, x], FLIP_BOUNCE, 0, 32767, MAPS["flip_arm"][p, y, x] * 64 if self.moves[i] > 0 else 0, bool(i))
+                        hard = self.touch(near, faces[p][y][x], FLIP_BOUNCE, 0, 32767, arms[p][y][x] * 64 if self.moves[i] > 0 else 0, bool(i))
                         if hard: self.hits.append((4 + i, x, y, hard))
 
     def frame(self, left=0, right=0):

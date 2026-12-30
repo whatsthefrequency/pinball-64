@@ -6,7 +6,7 @@ all: dist/jotun-pinball-bx3d.crt
 dist/jotun-pinball-bx3d.crt: $(B)/pinball.crt
 	mkdir -p dist && cp $< $@
 frames:
-	tools/render.sh
+	tools/render.sh && tools/render.sh depth
 tiles:
 	python3 tools/encode.py
 $(B)/data.inc: tools/mkcrt.py tools/config.py tools/physics.py tools/table.py tools/music.py tools/logo.py $(B)/enc/table.npz

@@ -4,15 +4,16 @@
 
 near[y, x]    0 = nothing near; else 128 + 32 x distance in units (less than 128: the ball is inside by that much)
 face[y, x]    material x 64 + direction, 0..63 clockwise from the right (y is down)
-flip_*        the same round the left flipper in each of its positions, 32 x 32 cells from FLIP_X, FLIP_Y; arm = speed of the
-              surface along its direction when the flipper moves up one position, 64ths of a unit. The right flipper is the mirror image
+low_*, up_*   the same round a lower flipper and the upper right one in each of their positions, as left ones, 32 x 32 cells from start(flipper); arm = speed of the
+              surface along its direction when the flipper moves up one position, 64ths of a unit. A right flipper is the mirror image
+hang_*        round the upper left one: up_* with x and y swapped, and the positions in the opposite order
 """
 import math, sys
 import numpy as np
 import config
 from config import BALL, BUILD, CORNER, GATE, LEFT, RIGHT, TOP, WALL
 
-FLIP_X, FLIP_Y = config.PIVOT[0] - 8, config.PIVOT[1] - 18
+def start(flipper): a, b = flipper.pivot; return (a - config.UPPER.room, b - 8) if flipper is config.HANGING else (a - 8, b - flipper.room)
 REACH = 1.0                                       # units: nothing further than this can be touched from within the cell
 
 
@@ -58,19 +59,28 @@ def cells(field, x0, y0, w, h):
 
 def maps():
     parts = everything(); p = np.stack(np.meshgrid(np.arange(128) + .5, np.arange(256) + .5), -1); every = np.stack([f(p) for f, _ in parts]); which = every.argmin(0); kind = np.array([m for _, m in parts])[which]
-    near, face, _ = cells(lambda q: np.min([f(q) for f, _ in parts], 0) - BALL, 0, 0, 128, 256); out = dict(near=near, face=face | (kind << 6).astype(np.uint8)); f = []
-    step = config.angle(0) - config.angle(1)
+    near, face, _ = cells(lambda q: np.min([f(q) for f, _ in parts], 0) - BALL, 0, 0, 128, 256); return dict(near=near, face=face | (kind << 6).astype(np.uint8)) | flips("low", config.LOWER) | (up := flips("up", config.UPPER)) | turned(up)
+
+
+def turned(up):
+    n, d, a = (up["up_" + k][::-1].transpose(0, 2, 1) for k in ("near", "face", "arm")); return dict(hang_near=n, hang_face=(16 - d.astype(int) & 63).astype(np.uint8), hang_arm=-a)
+
+
+def flips(name, f):
+    step = f.angle(0) - f.angle(1); out = []
     for pose in range(config.POSES):
-        a = config.angle(pose); piv = np.array(config.PIVOT, float); tip = piv + config.LONG * np.array([math.cos(a), math.sin(a)])
-        n, d, p = cells(lambda q: bar(q, piv, tip, config.BASE_R, config.TIP_R) - BALL, FLIP_X, FLIP_Y, 32, 32)
+        piv = np.array(f.pivot, float); tip = np.array(f.end(pose))
+        n, d, p = cells(lambda q: bar(q, piv, tip, f.base_r, f.tip_r) - BALL, *start(f), 32, 32)
         k = d / 64 * math.tau; q = p - piv - BALL * np.stack([np.cos(k), np.sin(k)], -1)               # where they touch, from the pivot
-        v = np.stack([q[..., 1], -q[..., 0]], -1) * step; f.append((n, d, np.clip(np.round((v[..., 0] * np.cos(k) + v[..., 1] * np.sin(k)) * 64), -127, 127).astype(np.int8)))
-    out |= {k: np.stack(v) for k, v in zip(("flip_near", "flip_face", "flip_arm"), zip(*f))}; return out
+        v = np.stack([q[..., 1], -q[..., 0]], -1) * step; out.append((n, d, np.clip(np.round((v[..., 0] * np.cos(k) + v[..., 1] * np.sin(k)) * 64), -127, 127).astype(np.int8)))
+    return {f"{name}_{k}": np.stack(v) for k, v in zip(("near", "face", "arm"), zip(*out))}
 
 
 if __name__ == "__main__":
     from PIL import Image
     m = maps(); BUILD.mkdir(exist_ok=True); np.savez(BUILD / "maps.npz", **m)
     im = np.zeros((256, 128, 3), np.uint8) + 40; im[(m["near"] > 0) & (m["near"] < 128)] = (200, 120, 60); g = (m["face"] >> 6 == GATE) & (m["near"] > 0) & (m["near"] < 128); im[g] = (90, 200, 90)
-    n = m["flip_near"][0]; im[FLIP_Y:FLIP_Y + 32, FLIP_X:FLIP_X + 32][(n > 0) & (n < 128)] = (240, 240, 90); Image.fromarray(im).resize((512, 1024), 0).save(BUILD / "maps.png")
-    print("the ball can be in", int(((m["near"] == 0) | (m["near"] >= 128)).sum()), "cells; fastest flipper", m["flip_arm"].max() / 64, "units a step")
+    for name, f in (("low", config.LOWER), ("up", config.UPPER), ("hang", config.HANGING)):
+        n = m[name + "_near"][0]; x, y = start(f); v, u = np.nonzero((n > 0) & (n < 128)); u = u + x if name != "up" else 2 * config.MIDDLE - 1 - u - x; im[v + y, np.maximum(u, 0)] = (240, 240, 90)
+    Image.fromarray(im).resize((512, 1024), 0).save(BUILD / "maps.png")
+    print("the ball can be in", int(((m["near"] == 0) | (m["near"] >= 128)).sum()), "cells; fastest flipper", m["low_arm"].max() / 64, "units a step")

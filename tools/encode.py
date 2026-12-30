@@ -24,19 +24,48 @@ from c64color import PALETTE_RGB, palette_oklab, srgb_to_linear, linear_to_oklab
 BANDS = [(0, 4), (4, 10), (10, 16), (16, 23)]     # rows of the picture
 TILES = [config.LETTER, 256, 256, 256]
 LAMP_PART = .20                                   # of a character that has to be lamp
-RAW_W, CONTRAST, KEEP = .30, .14, 1.15            # tuning, see comments below
-LOUD, STRANGE = {1: 2, 3: 4, 4: 3, 5: 8}, .35     # white, cyan, purple, green: at least so many pixels. The soft edge of gold on blue is green
+RAW_W, CONTRAST, CALM, KEEP = .45, .09, .0002, 1.15       # tuning, see comments below
+# How a character can be shown: its own colour, and 1 = in wide dots with the shared colours too, 0 = in fine dots on black
+# (Blue in wide dots is there already)
+MODES = [(c, 1) for c in (0, 1, 2, 3, 4, 5, 7)] + [(c, 0) for c in range(1, 8)]
+COVER, HOLE = float(os.environ.get("COVER", .15)), .25    # what it costs when a dot is in a colour that covers the ball and should not be, or the other way; the same for the dots of a lamp
 BAYER = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) + .5) / 16
 
 
-def load_cells(name, views):
-    """-> OkLab cells [views, 23, 40, 32 pixels, 3]; pixels are double width."""
+def load_cells(views):
+    """-> OkLab cells [views, 23, 40, 64 dots, 3]"""
+    lin = np.stack([srgb_to_linear(np.asarray(Image.open(BUILD / f"frames/table/{v:03d}.png").convert("RGB"))) for v in views]); cells = lin.reshape(-1, 23, 8, 40, 8, 3).transpose(0, 1, 3, 2, 4, 5).reshape(-1, 23, 40, 64, 3)
+    return linear_to_oklab(cells).astype(np.float32)
+
+
+def hues(views):
+    """Which own colours each cell can have: only those that are in it, so that no yellow edge gets a green square -> [views, 23, 40, 8]"""
     out = []
-    for f in [BUILD / f"frames/{name}/{v:03d}.png" for v in views]:
-        lin = srgb_to_linear(np.asarray(Image.open(f).convert("RGB")))
-        lab = linear_to_oklab(lin.reshape(184, 160, 2, 3).mean(2))
-        out.append(lab.reshape(23, 8, 40, 4, 3).transpose(0, 2, 1, 3, 4).reshape(23, 40, 32, 3))
-    return np.stack(out).astype(np.float32)
+    for v in views:
+        r, g, b = np.moveaxis(np.asarray(Image.open(BUILD / f"frames/table/{v:03d}.png").convert("RGB")).astype(np.float32), -1, 0); top = np.maximum(np.maximum(r, g), b); low = np.minimum(np.minimum(r, g), b); there = top > 45; grey = low > top * .72
+        has = [top >= 0, grey & (top > 150), (r > g * 1.5) & there, (g > r * 1.12) & (b > r * 1.12) & (top > 90), (b > g * 1.25) & (r > g * 1.1) & there, (g > r * 1.12) & (g > b * 1.12) & there, top >= 0, (r >= g * .88) & (g > b * 1.35) & (top > 110)]
+        out.append(np.stack(has).reshape(8, 23, 8, 40, 8).sum((2, 4)).transpose(1, 2, 0) > 2)
+    return np.stack(out)
+
+
+def rules(views, lit):
+    """What it costs for each dot of each cell to be in a colour that covers the ball, and to be in the cell's own colour -> 2 x [views, 23, 40, 64]"""
+    import hidden; cut = lambda a: a.reshape(23, 8, 40, 8).transpose(0, 2, 1, 3).reshape(23, 40, 64); cover = []; own = []
+    for v in views:
+        front, back = hidden.wants(v); n = front + back; cover.append(cut(COVER * (back - front) / np.maximum(n, 1) * np.minimum(1, n / 4))); o = np.zeros((23, 40, 64), np.float32); seen = lamp_dots(v)
+        for k, n, _ in lit[v]: o[k // 40, k % 40] = np.where(cut(seen[n])[k // 40, k % 40], -HOLE, HOLE)
+        own.append(o)
+    return np.stack(cover).astype(np.float32), np.stack(own)
+
+
+def lamp_dots(v):
+    from PIL import ImageDraw
+    out = {}
+    for n, (outline, off, _) in enumerate(config.LAMPS):
+        p = [config.seen(v // config.ASIDE, v % config.ASIDE, x, y, .3) for x, y in outline]
+        if min(q[2] for q in p) <= 0: continue
+        m = Image.new("L", (320, 184)); ImageDraw.Draw(m).polygon([q[:2] for q in p], 255); out[n] = np.asarray(m) > 0
+    return out
 
 
 def lamps(v):
@@ -53,99 +82,56 @@ def lamps(v):
     most = sorted(out.items(), key=lambda c: -c[1][1])[:config.LAMP_CELLS]; return [(int(k), n, float(s)) for k, (n, s) in sorted(most)]
 
 
-def mixes(cols, pal):
-    """All two-colour dither mixes of `cols`: (index a, index b, share of b), values, penalty."""
-    ab = [(i, i, 0.) for i in range(len(cols))]
-    ab += [(i, j, t) for i, j in itertools.combinations(range(len(cols)), 2) for t in (.25, .5, .75)]
-    a, b, t = (np.array(x) for x in zip(*ab)); pa, pb = pal[np.array(cols)[a]], pal[np.array(cols)[b]]
-    # High-contrast dithering looks noisy in motion, so it costs a little.
-    return a, b, t, pa + (pb - pa) * t[:, None], CONTRAST * 4 * t * (1 - t) * ((pa - pb) ** 2).sum(1)
+def codes(tiles):
+    """8 bytes -> the 64 dots in wide dots (0-3) and in fine ones (0 or 3)"""
+    b = np.asarray(tiles)[..., None]; w = (b >> np.array([6, 4, 2, 0]) & 3).repeat(2, -1); f = (b >> np.arange(7, -1, -1) & 1) * 3; return np.stack([f, w]).reshape(2, -1, 64)
 
 
-def strange(cells, pal):
-    """Cost of a cell's own colour if that is a loud one that is not in the cell at all: else gold lines get green specks"""
-    out = np.zeros((len(cells), 8), np.float32); near = np.empty(cells.shape[:2], np.uint8)
-    for i in range(0, len(cells), 8192): near[i:i + 8192] = ((cells[i:i + 8192, :, None] - pal.astype(np.float32)) ** 2).sum(-1).argmin(-1)
-    for c, least in LOUD.items(): out[:, c] = STRANGE * ((near == c).sum(1) < least)
-    return out
+def own_pattern(cells, cover, own, mode, shared, pal):
+    """The best 8 bytes for each cell alone, shown in this way: dots mixed of two colours"""
+    c, wide = MODES[mode]; cols = [*shared, c]; use = (0, 1, 2, 3) if wide else (0, 3); thr = (np.tile(BAYER.repeat(2, 1), (2, 1)) if wide else np.tile(BAYER, (2, 2))).ravel()
+    ab = [(i, i, 0.) for i in use] + [(i, j, t) for i, j in itertools.combinations(use, 2) for t in (.25, .5, .75)]; a, b, t = (np.array(x) for x in zip(*ab)); pa, pb = pal[np.array(cols)[a]], pal[np.array(cols)[b]]
+    # Strong contrasts between dots look noisy in motion, so they cost a little
+    val = (pa + (pb - pa) * t[:, None]).astype(np.float32); pen = (CONTRAST * 4 * t * (1 - t) * ((pa - pb) ** 2).sum(1) + CALM * (t > 0)).astype(np.float32); hides = ((a >= 2) * (1 - t) + (b >= 2) * t).astype(np.float32); mine = ((a == 3) * (1 - t) + (b == 3) * t).astype(np.float32); out = []
+    pair = (lambda x: x.reshape(len(x), 8, 4, 2, *x.shape[2:]).mean(3).repeat(2, 2).reshape(x.shape)) if wide else (lambda x: x)
+    for i in range(0, len(cells), 8192):
+        d = ((pair(cells[i:i + 8192])[:, :, None] - val) ** 2).sum(-1) + pen + pair(cover[i:i + 8192])[..., None] * hides + pair(own[i:i + 8192])[..., None] * mine; k = d.argmin(-1); q = np.where(t[k] > thr, b[k], a[k]).reshape(-1, 8, 8)
+        out.append((q[:, :, ::2] << np.array([6, 4, 2, 0])).sum(-1) if wide else ((q > 0) << np.arange(7, -1, -1)).sum(-1))
+    return np.concatenate(out).astype(np.uint8)
 
 
-def dither(cells, shared, pal):
-    """Each cell's own best pattern (class 0-3 per pixel) and cell colour."""
-    n = len(cells); thr = np.tile(BAYER, (2, 1)).reshape(-1)
-    err = np.zeros((8, n), np.float32); pats = np.zeros((8, n, 32), np.uint8)
-    for c in range(8):
-        a, b, t, val, pen = mixes([*shared, c], pal)
-        d = ((cells[:, :, None] - val.astype(np.float32)) ** 2).sum(-1) + pen.astype(np.float32)
-        k = d.argmin(-1); err[c] = d.min(-1).sum(-1)
-        pats[c] = np.where(t[k] > thr, b[k], a[k])
-    c = err.argmin(0)
-    return pats[c, np.arange(n)], c
-
-
-def build_band(cells, shared, pal, ntiles, seed=0, iters=14):
-    """k-medoids in a blurred perceptual space.
-
-    -> tiles [ntiles, 32], then what `distances` needs: features and squared norms of all cells and
-    of every tile in each of the 8 cell colours."""
+def build_band(cells, can, lamp, cover, own, shared, pal, ntiles, seed=0, iters=14):
+    """k-medoids in a blurred perceptual space -> tiles [ntiles, 8 bytes], and cost(cells from, to) for every tile in every mode"""
     import torch
-    dev = "mps" if torch.backends.mps.is_available() else "cpu"
-    torch.manual_seed(seed); T = lambda x: torch.as_tensor(np.asarray(x), device=dev)
-    n = len(cells); own, _ = dither(cells, shared, pal)
-    # Feature = blurred pixels + a little of the sharp ones: dithering is judged
-    # by the shade it makes, while edges still count.
-    idx = np.arange(32).reshape(8, 4); blur = np.zeros((32, 32), np.float32)
-    for y in range(8):
-        for x in range(4):
-            for dy, wy in ((-1, 1), (0, 2), (1, 1)):
-                for dx, wx in ((-1, 1), (0, 2), (1, 1)):
-                    blur[idx[y, x], idx[min(max(y + dy, 0), 7), min(max(x + dx, 0), 3)]] += wx * wy / 16
-    F = T(np.concatenate([blur, np.eye(32, dtype=np.float32) * RAW_W]))          # 64 x 32
-    feat = lambda px: (F @ px).flatten(-2)                                       # [..., 32, 3] -> [..., 192]
-    cols = np.stack([pal[[*shared, c]] for c in range(8)]).astype(np.float32); C = T(cols)
-    rend = lambda p: C[:, p.long()].movedim(0, -3)                               # [..., 32] -> [..., 8, 32, 3]
-    X = feat(T(cells)); X2 = (X * X).sum(1); own_t = T(own); odd1 = T(strange(cells, pal))
-
+    dev = "mps" if torch.backends.mps.is_available() else "cpu"; torch.manual_seed(seed); torch.set_num_threads(2); T = lambda x: torch.as_tensor(np.asarray(x), device=dev); n = len(cells); M = len(MODES)
+    # Feature = blurred dots + a little of the sharp ones: mixed dots are judged by the shade they make, while edges still count.
+    k1 = np.array([[max(0, 2 - abs(a - b)) for b in range(8)] for a in range(8)], np.float32); k1 /= k1.sum(1, keepdims=True); F = T(np.concatenate([np.kron(k1, k1), np.eye(64, dtype=np.float32) * RAW_W]).astype(np.float32)); feat = lambda px: (F @ px).flatten(-2)
+    cols = np.stack([pal[[*shared, c]] for c, _ in MODES]).astype(np.float32); wide = np.array([w for _, w in MODES])
+    def shown(tiles):                             # -> features [n, modes, 384], its squares, covers a sprite, own colour [n, modes, 64]
+        q = codes(tiles)[wide]; R = feat(T(np.stack([cols[m][q[m]] for m in range(M)], 1))); return R, (R * R).sum(-1), T((q >= 2).transpose(1, 0, 2).astype(np.float32)), T((q == 3).transpose(1, 0, 2).astype(np.float32))
+    X = torch.cat([feat(T(cells[i:i + 8192])) for i in range(0, n, 8192)]); X2 = (X * X).sum(1); C, O = T(cover), T(own); no = np.where(can[:, [c for c, _ in MODES]], 0, 9e3).astype(np.float32); no[lamp >= 0] = 9e3; no[lamp >= 0, [MODES.index((c, 1)) for c in lamp[lamp >= 0]]] = 0; no = T(no)       # a lamp's characters: its colour when it is off, in wide dots
+    def cost(R, at): r, r2, h, o = (x.flatten(0, 1) for x in R); return r2 - 2 * X[at] @ r.T + X2[at, None] + C[at] @ h.T + O[at] @ o.T + no[at].repeat(1, len(r2) // M)
     def assign(tiles):
-        R = feat(rend(tiles)).flatten(0, 1); R2 = (R * R).sum(1)
-        e = []; k = []; odd = odd1.repeat(1, len(tiles))
-        for i in range(0, n, 8192):
-            v, j = (R2 - 2 * X[i:i + 8192] @ R.T + odd[i:i + 8192]).min(1); e.append(v); k.append(j)
-        return torch.cat(e) + X2, torch.cat(k)
-
-    uniq, cnt = np.unique(own, axis=0, return_counts=True); order = np.argsort(-cnt)
-    tiles = T(uniq[order[:ntiles // 2]])
-    if len(uniq) <= ntiles: tiles = T(np.resize(uniq, (ntiles, 32)))
-    while len(tiles) < ntiles:                    # seed the rest where the error is worst
-        e, _ = assign(tiles); m = min(max(16, ntiles // 12), ntiles - len(tiles))
-        tiles = torch.cat([tiles, own_t[torch.multinomial(e.clamp(min=0) + 1e-9, m)]])
-    M, K = 96, 24
-    for it in range(iters):
-        e, k = assign(tiles); t = k // 8
-        # sample up to M members per tile with one sort on (tile, random)
-        r = torch.rand(n, device=dev); o = torch.argsort(t.float() + r * .999); ts = t[o]
-        count = torch.bincount(t, minlength=ntiles); start = torch.cumsum(count, 0) - count
-        pos = start[:, None] + torch.arange(M, device=dev) % count.clamp(min=1)[:, None]
-        mem = o[pos.clamp(max=n - 1)]             # [tiles, M]
-        cand = torch.cat([tiles[:, None], own_t[mem[:, :K]]], 1)
-        R = feat(rend(cand)); R2 = (R * R).sum(-1)                               # [t, K+1, 8, 192]
-        d = R2.flatten(1)[:, :, None] - 2 * torch.bmm(R.flatten(1, 2), X[mem].transpose(1, 2))
-        cost = d.view(ntiles, K + 1, 8, M).min(2).values.mean(-1)
-        tiles = torch.where((count > 0)[:, None], cand[torch.arange(ntiles, device=dev), cost.argmin(1)], tiles)
-        dead = (count == 0).nonzero().flatten()
-        if len(dead) and it < iters - 2: tiles[dead] = own_t[torch.multinomial(e.clamp(min=0) + 1e-9, len(dead))]
+        R = shown(tiles); e = [cost(R, slice(i, i + 4096)).min(1) for i in range(0, n, 4096)]; return torch.cat([x.values for x in e]), torch.cat([x.indices for x in e]).cpu().numpy()
+    each = np.stack([own_pattern(cells, cover, own, m, shared, pal) for m in range(M)], 1); best = []
+    for i in range(0, n, 4096):
+        s = slice(i, min(n, i + 4096)); e = []
+        for m in range(M): r, r2, h, o = (x[:, m] for x in shown(each[s, m])); e.append(r2 - 2 * (X[s] * r).sum(1) + X2[s] + (C[s] * h).sum(1) + (O[s] * o).sum(1) + no[s, m])
+        best.append(torch.stack(e, 1).argmin(1).cpu().numpy())
+    mine = each[np.arange(n), np.concatenate(best)]; uniq, cnt = np.unique(mine, axis=0, return_counts=True); order = np.argsort(-cnt); tiles = uniq[order[:ntiles // 2]] if len(uniq) > ntiles else np.resize(uniq, (ntiles, 8)); rng = np.random.default_rng(seed)
+    pick = lambda e, k: mine[rng.choice(n, k, p=(lambda w: w / w.sum())(np.maximum(e.cpu().numpy(), 0).astype(float) + 1e-9))]
+    while len(tiles) < ntiles: e, _ = assign(tiles); tiles = np.concatenate([tiles, pick(e, min(max(16, ntiles // 12), ntiles - len(tiles)))])
+    for it in range(iters):                       # each tile becomes the one of its cells' own patterns that suits them all best
+        e, k = assign(tiles); t = k // M; new = tiles.copy(); order = np.argsort(t + rng.random(n) * .999); start = np.searchsorted(t[order], np.arange(ntiles + 1)); dead = []
+        for j in range(ntiles):
+            mem = order[start[j]:start[j + 1]][:128]
+            if not len(mem): dead.append(j); continue
+            cand = np.concatenate([tiles[j:j + 1], mine[mem[:24]]]); R = shown(cand); d = cost(R, T(mem)).view(len(mem), len(cand), M).min(2).values.mean(0); new[j] = cand[int(d.argmin())]
+        if dead and it < iters - 2: new[dead] = pick(e, len(dead))
+        tiles = new
     # Tile 0 is black in every band: then a band edge that comes a little late cannot be seen in the dark.
-    e, k = assign(tiles); black = (tiles == 0).all(1).nonzero().flatten()
-    drop = int(black[0]) if len(black) else int(torch.bincount(k // 8, minlength=ntiles).argmin())
-    tiles = torch.cat([torch.zeros_like(tiles[:1]), tiles[:drop], tiles[drop + 1:]])
-    R = feat(rend(tiles)).flatten(0, 1); R2 = (R * R).sum(1)
-    return tiles.cpu().numpy(), X, X2, R, R2, odd1
-
-
-def distances(work, v):
-    """Error of every cell of view v [cells] for every tile and colour [tiles * 8]."""
-    X, X2, R, R2, odd, per = work; view = slice(v * per, (v + 1) * per)
-    return R2 - 2 * X[view] @ R.T + X2[view, None] + odd[view].repeat(1, len(R2) // 8)
+    e, k = assign(tiles); black = np.nonzero((tiles == 0).all(1))[0]; drop = int(black[0]) if len(black) else int(np.bincount(k // M, minlength=ntiles).argmin()); tiles = np.concatenate([np.zeros((1, 8), np.uint8), tiles[:drop], tiles[drop + 1:]]); R = shown(tiles)
+    return tiles, lambda a, b: cost(R, slice(a, b))
 
 
 def choose(dists, good_enough):
@@ -165,18 +151,15 @@ def choose(dists, good_enough):
 
 
 def encode(half, b):
-    t0 = time.time(); pal = palette_oklab(); r0, r1 = BANDS[b]; views = range(half * config.HALF * config.ASIDE, (half + 1) * config.HALF * config.ASIDE); V = load_cells("table", views)[:, r0:r1]; N = len(V); trio = np.load(BUILD / "enc" / "shared.npy")
-    tiles, *features = build_band(V.reshape(-1, 32, 3), trio, pal, TILES[b]); band = (*features, (r1 - r0) * 40); per = band[-1]
-    import torch; lit = json.loads((BUILD / "enc/lamps.json").read_text())
-    def dists():
-        for v in range(N):
-            d = distances(band, v); wrong = torch.zeros(per, 8)
-            for k, n, _ in lit[views[v]]:
-                if r0 * 40 <= k < r1 * 40: wrong[k - r0 * 40] = 9; wrong[k - r0 * 40, config.LAMPS[n][1]] = 0
-            yield d + wrong.to(d.device).repeat(1, TILES[b])
-    k, e = choose(dists(), lambda kept, best: kept <= best * KEEP + .004)
-    np.savez(BUILD / "enc" / f"band{half}{b}.npz", k=k, charset=(tiles.reshape(-1, 8, 4) << np.array([6, 4, 2, 0])).sum(-1).astype(np.uint8), error=e)
-    print(f"half {half} band {b}  error {e / N / (r1 - r0) / 40:.4f} a cell  {time.time() - t0:.0f}s", flush=True)
+    t0 = time.time(); pal = palette_oklab(); r0, r1 = BANDS[b]; views = range(config.PARTS[half] * config.ASIDE, config.PARTS[half + 1] * config.ASIDE); per = (r1 - r0) * 40; shared = np.load(BUILD / "enc" / "shared.npy"); lit = json.loads((BUILD / "enc/lamps.json").read_text())
+    V = load_cells(views); cover, own = rules(views, lit); lamp = np.full(V.shape[:3], -1)
+    for i, v in enumerate(views):
+        for k, n, _ in lit[v]: lamp[i, k // 40, k % 40] = config.LAMPS[n][1]
+    flat = lambda a: a[:, r0:r1].reshape(-1, *a.shape[3:]); cover, own = flat(cover), flat(own); tiles, cost = build_band(flat(V), flat(hues(views)), flat(lamp), cover, own, shared, pal, TILES[b])
+    k, e = choose((cost(i * per, (i + 1) * per) for i in range(len(V))), lambda kept, best: kept <= best + (KEEP - 1) * abs(best) + .004); M = len(MODES); mode = k % M; look = np.array([c + 8 * w for c, w in MODES])[mode]
+    q = codes(tiles)[np.array([w for _, w in MODES])[mode].ravel(), (k // M).ravel()]; asked = np.abs(cover) > COVER * .5; wrong = (q >= 2) != (cover < 0)
+    np.savez(BUILD / "enc" / f"band{half}{b}.npz", screens=(k // M).astype(np.uint8), colors=look.astype(np.uint8), charset=tiles, error=e)
+    print(f"part {half} band {b}  error {e / len(V) / per:.4f} a cell, wrong side of the ball {(wrong & asked).sum() / max(1, asked.sum()) * 100:.1f}% of {asked.sum() / len(V):.0f} dots  {time.time() - t0:.0f}s", flush=True)
 
 
 def decode_index(screen, color, charset, shared):
@@ -201,24 +184,31 @@ def decode(*view):
 def preview(todo):
     d = np.load(BUILD / "enc/table.npz"); lit = json.loads((BUILD / "enc/lamps.json").read_text()); screens, colors, charset, shared = (d[k] for k in ("screens", "colors", "charset", "shared"))
     for v in todo:
-        c = colors[v].copy(); g = charset[v // config.ASIDE // config.HALF]; Image.fromarray(decode(screens[v], c, g, shared)).save(BUILD / f"preview/{v:03d}.png")
+        c = colors[v].copy(); g = charset[config.part(v // config.ASIDE)]; Image.fromarray(decode(screens[v], c, g, shared)).save(BUILD / f"preview/{v:03d}.png")
         for n, lamp, _ in lit[v]: c[n] = 8 + config.LAMPS[lamp][2]
         if v % config.ASIDE == 3: Image.fromarray(decode(screens[v], c, g, shared)).save(BUILD / f"preview/{v:03d}.lit.png")       # and with all lamps on
 
 
+def follow_floor(screens, colors, charset):
+    """All blue in fine dots looks the same as the floor's blue, which changes in Ragnarok: then it is better to be the floor"""
+    for v in range(len(screens)):
+        for b, (r0, r1) in enumerate(BANDS):
+            s = slice(r0 * 40, r1 * 40); g = charset[config.part(v // config.ASIDE), b]; floor = np.nonzero((g == 0x55).all(1))[0]
+            if len(floor): k = np.nonzero((colors[v, s] == 6) & (g[screens[v, s]] == 0xFF).all(1))[0] + r0 * 40; screens[v, k] = floor[0]; colors[v, k] = 8
+
+
 def main():
     if sys.argv[1:]: return encode(int(sys.argv[1]), int(sys.argv[2]))
-    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
     enc = BUILD / "enc"; enc.mkdir(exist_ok=True); shared = np.array(config.SHARED, np.uint8); np.save(enc / "shared.npy", shared); views = range(config.ALONG * config.ASIDE)
     with ProcessPoolExecutor(6) as pool:
         lit = list(pool.map(lamps, views, chunksize=8)); (enc / "lamps.json").write_text(json.dumps(lit)); print("characters with lamps, most in a picture:", max(map(len, lit)), flush=True)
-        for half in (0, 1):
-            jobs = [subprocess.Popen([sys.executable, __file__, str(half), str(b)]) for b in range(4)]
-            if any([p.wait() for p in jobs]): sys.exit(1)
-        parts = [[np.load(enc / f"band{h}{b}.npz") for b in range(4)] for h in (0, 1)]; k = np.concatenate([np.concatenate([p["k"] for p in q], 1) for q in parts]); charset = np.zeros((2, 4, 256, 8), np.uint8)
+        with ThreadPoolExecutor(5) as few:
+            if any(few.map(lambda j: subprocess.call([sys.executable, __file__, *map(str, j)]), [(h, b) for h in range(3) for b in range(4)])): sys.exit(1)
+        parts = [[np.load(enc / f"band{h}{b}.npz") for b in range(4)] for h in range(3)]; whole = lambda n: np.concatenate([np.concatenate([p[n] for p in q], 1) for q in parts]); charset = np.zeros((3, 4, 256, 8), np.uint8)
         for q, c in zip(parts, charset):
             for a, p in zip(c, q): a[:len(p["charset"])] = p["charset"]
-        np.savez(enc / "table.npz", screens=(k // 8).astype(np.uint8), colors=(k % 8 + 8).astype(np.uint8), charset=charset, shared=shared)
+        screens, colors = whole("screens"), whole("colors"); follow_floor(screens, colors, charset); np.savez(enc / "table.npz", screens=screens, colors=colors, charset=charset, shared=shared)
         d = BUILD / "preview"; d.mkdir(exist_ok=True); [f.unlink() for f in d.glob("*.png")]; list(pool.map(preview, [views[i::6] for i in range(6)]))
 
 

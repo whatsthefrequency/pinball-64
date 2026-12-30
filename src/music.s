@@ -39,15 +39,6 @@ music_init:
         rts
 
 music_frame:
-        lda painting            ; a very long frame, while the colours race with the beam: the notes are held for a moment
-        beq :+
-        lda $d011
-        bmi :+
-        lda $d012
-        cmp #110
-        bcc :+
-        rts
-:
         ldx #SONG_SAGA          ; which one should it be?
         lda fury
         ora fury+1

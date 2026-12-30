@@ -1,12 +1,13 @@
 ; ---------------------------------------------------------------------------
-; Jotun Pinball BX3D - a table in 3D and a camera that follows the ball (PAL C64, EasyFlash)
+; Jotun Pinball - a table in 3D and a camera that follows the ball (PAL C64, EasyFlash)
 ;
-; The camera can be in 40 places along the table and 7 to the side. Every one has a picture in the cartridge,
-; made of one set of characters for the near and one for the far half. The ball and the flippers are sprites.
+; The camera can be in 64 places along the table and 7 to the side. Every one has a picture in the cartridge, made of one
+; of three sets of characters: for the near, the middle and the far part. The ball and the flippers are sprites.
 ;
-; Memory   $0400 variables   $0800 code and tables
+; Memory   $0400 variables   $0500 tables (draw.s), low.inc   $0800 code and tables
 ;          $4000 screen 0   $4400 screen 1   $4800 the flippers, 3 x 4   $4e00 the ball   $6000 four 256-character sets, one per screen band
-;          $c000-$ffff the same again, for the pictures of the far half of the table
+;          $8000 the same for the pictures of the middle part, under the cartridge's ROM; it has the ball in 5 sizes only, see ball_mid
+;          $c000 the same for the far part
 ;          $8000/$a000 cartridge ROM
 ;
 ; The interrupt runs the game 50 times a second: it reads the joystick, moves the flippers, the ball and the camera,
@@ -19,20 +20,21 @@ NTSC = 0
 .endif
 LINE_CYCLES = 63 + 2 * NTSC
 .include "data.inc"
-OTHER = $80                     ; between the pages of the two
 
 LINE_FLIP  = 251
-COLOR_FROM = 120                ; the colours are written from between these lines
-COLOR_TO   = 150                ; later, and a frame with many flippers' shapes to load lets the beam win
 FLIPPERS   = $4800              ; 12 slots of 2 sprites: 3 for each flipper. One is on screen, one may be being loaded, one is free
 FLIP_SHAPE = (FLIPPERS - $4000) / 64
 BALL_SHAPE = $38
 NONE       = $ff
+COLOR_FROM = 98                 ; the colours are written from between these lines: the first three rows are done. Later,
+.ifndef COLOR_TO
+COLOR_TO   = 128 - 20 * NTSC    ; and a frame with much to do lets the beam win. American frames are shorter
+.endif
 
 .segment "ZEROPAGE"
 .include "vars.s"
 tmp:        .res 1              ; only for the main program
-drawn_from: .res 1
+view_bank:  .res 1
 drawn_to:   .res 1
 m_ptr:      .res 2
 m_shape:    .res 1
@@ -42,6 +44,9 @@ m_k:        .res 1
 .segment "CODE"
 start:  jmp init
 
+.segment "INIT"
+        .res 128
+.segment "CODE"
 .include "irq.s"
 .include "draw.s"
 .include "physics.s"
@@ -52,6 +57,8 @@ start:  jmp init
 .include "title.s"
 
 ; ---------------------------------------------------------------------------
+; This is where the first picture's characters will be, and is needed only once. (Not in its first lines: they are cleared here)
+.segment "INIT"
 init:   sei
         ldx #0                  ; clear our variables
         txa
@@ -83,7 +90,11 @@ init:   sei
         ldx #32
         ldy #$60
         jsr load
-        lda #CHARS+1            ; this goes to the RAM under the KERNAL
+        lda #CHARS+1            ; this to the RAM under the cartridge
+        ldx #32
+        ldy #$a0
+        jsr load
+        lda #CHARS+2            ; and this to that under the KERNAL
         ldx #32
         ldy #$e0
         jsr load
@@ -92,7 +103,7 @@ init:   sei
         ldx #BALL_PAGES
         ldy #0
 @page:  lda $4e00,y
-@to:    sta $4e00 + OTHER * 256,y
+@to:    sta $ce00,y
         iny
         bne @page
         inc @page+2
@@ -105,10 +116,6 @@ init:   sei
         sta $dd00
         lda #$18
         sta $d016
-        lda #SHARED_1
-        sta $d022
-        lda #SHARED_2
-        sta $d023
         ldx #0                  ; the rows of the score: black, white characters
 :       lda #0
         ALL_SCREENS $4000, x
@@ -116,6 +123,15 @@ init:   sei
         sta $d800,x
         inx
         cpx #80
+        bne :-
+        ldx #0
+:       txa
+        lsr
+        lsr
+        lsr
+        lsr
+        sta SHR4,x
+        inx
         bne :-
         lda #%01111000          ; the flippers have several colours
         sta $d01c
@@ -132,6 +148,7 @@ init:   sei
         bpl :-
         lda #NONE
         sta v_i                 ; nothing on screen yet
+        sta drawn_to
         sta last_i
         lda #$10
         sta v_scr
@@ -143,6 +160,7 @@ init:   sei
         lda #62
         sta slot_rows,x
         sta slot_rows+12,x
+        sta slot_rows+24,x
         pla
         dex
         bpl :-
@@ -163,6 +181,8 @@ init:   sei
         sta $d01a
         sta $d019
         cli
+        jmp loop
+.segment "CODE"
 
 ; ---------------------------------------------------------------------------
 loop:   lda logo_due            ; the title screen begins
@@ -204,18 +224,24 @@ loop:   lda logo_due            ; the title screen begins
         lsr
         lsr
         ora #$40
-        cpx #HALF
+        ldy #0
+        cpx #PART_1
         bcc :+
-        ora #OTHER
-:       sta dst_base
-        jsr draw_screen
-        lda state               ; there are no flippers on the title screen
-        cmp #TITLE
-        beq @beam
+        adc #$3f                ; (carry is set)
+        iny
+        cpx #PART_2
+        bcc :+
+        adc #$3f
+        iny
+:       sty n_part
+        sta dst_base
+        jsr draw_screen         ; (and leaves the bank of its colours)
+        lda logo_on             ; are big letters in the flippers' place?
+        bne @beam
         lda bank
         pha
-        jsr preload_flippers
-        pla                     ; back to the picture, for its colours
+        jsr preload_flippers    ; as late as this: then they are still in these positions when the picture comes
+        pla
         sta bank
         sta $de00
 @beam:  lda $d011
@@ -231,6 +257,9 @@ loop:   lda logo_due            ; the title screen begins
         jsr draw_colors
         lda #0
         sta painting
+        lda owed
+        beq :+
+        jsr rest_now
 :       lda flip_req
         bne :-
         lda $d011               ; the first picture switches the screen on
