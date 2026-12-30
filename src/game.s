@@ -77,18 +77,29 @@ game_frame:
         rts
 :       lda state
         cmp #TITLE
-        bne @game
+        bne gf_game
         jsr controls
-        lda #TITLES/2
-        sta $de00
+        jsr map_title
         jsr title_frame
         lda state               ; a game has just begun?
-        bne @quiet
-        jmp @on
-@quiet: jsr shaking
+        bne gf_quiet
+        jmp gf_on
+gf_quiet:
+        jsr shaking
         jmp game_sound
-@game:  lda low_on
-        beq @moved
+gf_game:
+        lda #0
+        sta early
+        lda glow                ; several balls: they come first, where they were at the end of the last frame, while the beam is
+        beq :+                  ; below the picture
+        lda omen                ; (not under Ragnarok's name)
+        cmp #OMEN_BACK
+        bcs :+
+        jsr map_title
+        jsr place_all
+:       lda low_on
+        ora glow
+        beq gf_moved
         lda v_i                 ; the camera has moved: the upper flippers have to be there before the beam, the ball can take longer than that
         eor last_i
         sta view_new
@@ -101,44 +112,57 @@ game_frame:
         jsr draw_flipper
         ldx #1
         jsr draw_flipper
+        ldx #2
+        jsr draw_flipper
+        ldx #3
+        jsr draw_flipper
+        inc early
 :       jsr upper_flippers
-@moved: jsr controls
+gf_moved:
+        lda glow                ; and if the main program still has colours to write, all the rest is done after them
+        beq game_go
+        lda omen
+        bne game_go
+        lda painting
+        beq game_go
+        lda #2
+        sta owed
+        rts
+game_go:
+        jsr controls
         lda #0
         sta hit
         sta hard
         lda omen                ; Ragnarok begins
         beq :+
-        lda #TITLES/2
-        sta $de00
+        jsr map_title
         jsr omen_frame
-        bcs @quiet
-        jmp @on                 ; the ball and the flippers are there again, but nothing moves yet
+        bcs gf_quiet
+        jmp gf_on                 ; the ball and the flippers are there again, but nothing moves yet
 :       lda state
-        bne @paused
+        bne gf_paused
+        jsr map_title
+        jsr before              ; (nudge)
         lda rail
         beq :+
         jsr ride
-        jmp @held
-:       jsr nudge
-        lda tilted
-        bne @held
+        jmp gf_held
+:       lda tilted
+        bne gf_held
         jsr plunger
-        bcs @held               ; the ball lies on the plunger, and that is pulled
+        bcs gf_held               ; the ball lies on the plunger, and that is pulled
         jsr physics
-        jsr unstick
-        lda fresh               ; it comes on to the table: from now on it is saved for a while
+        jsr map_title
+        jsr after
+gf_held:
+        lda multi
         beq :+
-        lda gate
-        beq :+
-        lda #0
-        sta fresh
-        lda #SAVED
-        sta save
-:       jsr enter
-@held:  lda lost
-        beq @wait
+        jsr map_title
+        jsr more_balls
+:       lda lost
+        beq gf_wait
         lda tilted
-        bne @wait
+        bne gf_wait
         lda #WAIT
         sta state
         lda #70
@@ -146,66 +170,66 @@ game_frame:
         lda #FX_LOST
         jsr fx
         lda save
-        beq @wait
+        beq gf_wait
         lda #1
         sta saving
         lda #M_SAVED
         ldx #75
         jsr say
-        jmp @on
-@paused:
+        jmp gf_on
+gf_paused:
         lda #1                  ; no ball, but the flippers still move
         sta lost
         jsr physics_flippers
         lda state
         cmp #OVER
-        beq @again
-        bcs @name
+        beq gf_again
+        bcs gf_name
         dec timer
-        bne @wait
+        bne gf_wait
         cmp #EATEN
         bne :+
-        lda #TITLES/2
-        sta $de00
+        jsr map_title
         jsr spit
-@wait:  jmp @on
+gf_wait:
+        jmp gf_on
 :       lda saving
         bne :+
         dec ball_no
-        beq @end
+        beq gf_end
 :       jsr new_ball
-        jmp @on
-@name:  lda #TITLES/2
-        sta $de00
+        jmp gf_on
+gf_name:
+        jsr map_title
         jsr name_frame
-        jmp @on
-@end:   lda #TITLES/2           ; one of the best scores?
+        jmp gf_on
+gf_end: lda #TITLES/2           ; one of the best scores?
         sta $de00
         jsr last_ball
         lda #0
         sta tilted
         lda state
         cmp #OVER
-        bne @wait
+        bne gf_wait
         lda #OVER_TIME
         sta timer
         lda #M_OVER
         ldx #255
         jsr say
-        jmp @on
-@again: lda fire_new            ; fire: another game. Holding it since the last ball does not count
-        bne @new
+        jmp gf_on
+gf_again:
+        lda fire_new            ; fire: another game. Holding it since the last ball does not count
+        bne gf_new
         lda frames              ; or after a while the title
         and #3
-        bne @wait
+        bne gf_wait
         dec timer
-        bne @wait
-        lda #TITLES/2
-        sta $de00
+        bne gf_wait
+        jsr map_title
         jsr title_start
         jmp game_sound
-@new:   jsr game_init
-@on:    jsr shaking
+gf_new: jsr game_init
+gf_on:  jsr shaking
         ldy #0                  ; do the flippers have to be placed anew?
         lda v_i
         cmp last_i
@@ -222,30 +246,44 @@ game_frame:
         beq :+
         sta last_jolt
         iny
-:       sty view_new
-        jsr place_ball          ; the sprites at the top of the screen first: the beam is on its way
+        lsr early
+:       tya
+        ldx early               ; (they have been placed already)
+        beq :+
+        lda #0
+:       sta view_new
+        jsr place_balls         ; the sprites at the top of the screen first: the beam is on its way
         ldx #0
         jsr draw_flipper
         ldx #1
         jsr draw_flipper
+        ldx #141                ; not if the beam is at the lower ones: those are the same sprites. Then at the beginning of the next frame
+        jsr above
+        bcc :+
         jsr upper_flippers
+:
         ldx #2
         jsr draw_flipper
         ldx #3
         jsr draw_flipper
-        lda low_on              ; a very long frame: the interrupt at line 145 was here before them. They begin after line 150
-        beq :+
-        lda $d011
-        bmi :+
-        lda $d012
-        cmp #145
-        bcc :+
+        ldx #144                ; a very long frame: the interrupt at line 145 was here before them. They begin after line 150
+        jsr above
+        bcs :+
         jsr lower_flippers
 :       lda painting            ; the main program has the last rows' colours left, in a race with the beam: it does the rest after them
         sta owed
         beq game_rest
         rts
+; C = 0: the beam is below line X, and there are lower flippers in this picture
+above:  sec
+        lda low_on
+        beq :+
+        lda $d011
+        bmi :+
+        cpx $d012
+:       rts
 game_rest:
+        jsr map_title
         jsr camera
         jsr glare
         jsr events
@@ -253,110 +291,6 @@ game_sound:
         jsr goals_frame
         jsr sound_frame
         jmp music_frame
-
-; The ball lies still for 2.5 seconds, balanced on something: the table shakes by itself. Not if a flipper is held, or at the lower ones
-unstick:
-        lda button
-        ora button+1
-        bne @moves
-        lda gate
-        beq @moves
-        lda by+1
-        cmp #200
-        bcs @moves
-        ldx vx+1                ; slower than 256 both ways?
-        inx
-        cpx #2
-        bcs @moves
-        ldx vy+1
-        inx
-        cpx #2
-        bcs @moves
-        inc lying
-        bpl @out
-        lda #>-2500
-        sta vy+1
-        lda frames
-        and #4
-        sec
-        sbc #2
-        sta vx+1
-        lda #8
-        sta shake
-        lda #FX_NUDGE
-        jsr fx
-@moves: lda #0
-        sta lying
-@out:   rts
-
-; ---------------------------------------------------------------------------
-; Fire while the ball is on the table: a push up and to the side. Left or right with it says to which side; else away from
-; the wall, or in the middle away from the gap between the flippers
-nudge:  lda fire_new
-        and #16
-        beq @no
-        lda gate
-        beq @no
-        lda #8
-        sta shake
-        lda tilt
-        clc
-        adc #NUDGE
-        sta tilt
-        bcs @tilt
-        ldx #FX_NUDGE
-        cmp #WARNING
-        bcc :+
-        lda #M_GROWL            ; the next one is too much
-        ldx #60
-        jsr say
-        ldx #FX_GROWL
-:       txa
-        jsr fx
-        lda #<-NUDGE_UP
-        sta p1
-        lda #>-NUDGE_UP
-        ldx #vy-vx
-        jsr faster
-        ldy #0                  ; 0 = to the right
-        lda joy
-        and #LEFT_KEY|RIGHT_KEY
-        cmp #LEFT_KEY
-        beq @left
-        cmp #RIGHT_KEY
-        beq @right
-        lda bx+1
-        cmp #MIDDLE-12
-        bcc @right
-        cmp #MIDDLE
-        bcc @left
-        cmp #MIDDLE+12
-        bcc @right
-@left:  lda #<-NUDGE_SIDE
-        sta p1
-        lda #>-NUDGE_SIDE
-        bne @push
-@right: lda #<NUDGE_SIDE
-        sta p1
-        lda #>NUDGE_SIDE
-@push:  ldx #0
-        jmp faster
-@no:    rts
-@tilt:  inc tilted              ; Jotun wakes up: the ball is lost, and the camera flies to its face
-        inc lost
-        lda #WAIT
-        sta state
-        lda #130
-        sta timer
-        lda #FX_ROAR
-        jsr fx
-        lda #M_TILT
-        ldx #90
-        jmp say
-LEFT_KEY   = 4
-RIGHT_KEY  = 8
-NUDGE_UP   = 1300
-NUDGE_SIDE = 1100
 
 ; The picture jolts to the side with a nudge, and trembles while Jotun roars
 shaking:
@@ -508,8 +442,7 @@ plunger:
         cmp #PULL
         bcs :+
         inc charge
-:       lda #TITLES/2
-        sta $de00
+:       jsr map_title
         jsr show_power
         jsr in_lane             ; it goes down with the plunger
         lda charge
@@ -567,15 +500,35 @@ physics_flippers:
         bne :-
         rts
 
+; The routines in the cartridge use these: the others map another bank
+far_physics:
+        jsr physics
+        jmp map_title
+far_project:
+        jsr project
+map_title:                      ; (keeps the carry)
+        lda #TITLES/2
+        sta $de00
+        rts
+
 ; ---------------------------------------------------------------------------
 ; Where the ball is seen in the picture that is on screen: 4 sprites
+place_balls:
+        lda glow
+        beq place_ball
+        rts                     ; (at the beginning of the frame)
 place_ball:
         lda lost
-        beq :+
+        bne @hide
+        jsr project
+        bcs @hide
+        jmp ball_seen
 @hide:  lda #0
         sta ball_on
         rts
-:       lda rail
+; The place on the screen of the ball at bx, by: sx, push, size. C = 1: out of sight
+project:
+        lda rail
         beq @flat
         lda v_i                 ; on the bridge: other tables, 32 places to a chunk
         and #31
@@ -605,16 +558,17 @@ place_ball:
         sta push
 :       lda push
         cmp #30
-        bcc @hide
+        bcc @off
         cmp #250
-        bcs @hide
+        bcs @off
         tya
         clc
         adc #127
         tay
         lda (goal),y
         jmp @scale
-@off:   jmp @hide
+@off:   sec
+        rts
 @flat:  lda v_i                 ; its tables: 16 places to a chunk
         lsr
         lsr
@@ -721,8 +675,12 @@ place_ball:
         cmp #90
         bcc :+
 @hide_far:
-        jmp @hide
-:       ldx #0                  ; the ball's three, then the shadow
+        sec
+        rts
+:       clc
+        rts
+ball_seen:
+        ldx #0                  ; the ball's three, then the shadow
         stx p1                  ; bits beyond 255
         lda push
         sta $d001
@@ -1224,6 +1182,7 @@ title_low:
         sta $d015
         rts
 TITLE_LOW_Y = 162
+
 small_x: .byte 88, 112, 136, 160, 184, 208, 232, <256
 
 .segment "BSS"
@@ -1245,134 +1204,6 @@ last_pose:  .res 4
 .segment "CODE"
 
 ; ---------------------------------------------------------------------------
-; The camera glides after the ball, and looks a little ahead of it
-camera: lda state               ; to Jotun's face
-        cmp #EATEN
-        beq @giant
-        lda tilted
-        beq :+
-@giant:
-        lda #0
-        sta goal
-        lda #ALONG-1
-        sta goal+1
-        ldx #0
-        jsr glide
-        lda #0
-        sta goal
-        lda #ASIDE/2
-        sta goal+1
-        jmp @aside
-:       lda lost
-        beq :+
-        rts
-:       lda rail                ; on the rails: far enough ahead that the ball stays in the picture
-        beq @roll
-        ldx rs+1
-        cpx #TOP_OF_ROAD-14
-        bcc @roll
-        clc
-        lda by+1
-        adc #34
-        bcc @there
-        lda #255
-        bcs @there
-@roll:  lda vy+1                ; 8 frames ahead: speed / 128
-        sta p1
-        lda vy
-        asl
-        rol p1
-        lda p1
-        bmi @up
-        clc
-        adc by+1
-        bcc @there
-        lda #255
-        bne @there
-@up:    clc
-        adc by+1
-        bcs @there
-        lda #0
-@there: tax
-        lda cam_of,x            ; 1/4 places
-        sta goal+1
-        lda #0
-        lsr goal+1
-        ror
-        lsr goal+1
-        ror
-        sta goal
-        ldx #0
-        jsr glide
-        ldx bx+1                ; aside: a little with the ball
-        lda aside_of,x          ; 1/32 places
-        ldx #0
-        stx goal+1
-.repeat 3
-        asl
-        rol goal+1
-.endrepeat
-        sta goal
-@aside: ldx #cam_j-cam_i
-        jsr glide
-pick:   ; the picture to show: it changes when the camera is well on its way to the next
-        lda cam_i
-        ldx cam_i+1
-        ldy w_i
-        jsr choose
-        stx w_i
-        lda cam_j
-        ldx cam_j+1
-        ldy w_j
-        jsr choose
-        stx w_j
-        rts
-
-; Camera X: an eighth of the way to the goal
-glide:  sec
-        lda goal
-        sbc cam_i,x
-        sta p0
-        lda goal+1
-        sbc cam_i+1,x
-.repeat 3
-        cmp #$80
-        ror
-        ror p0
-.endrepeat
-        sta p1
-        clc
-        lda cam_i,x
-        adc p0
-        sta cam_i,x
-        lda cam_i+1,x
-        adc p1
-        sta cam_i+1,x
-        rts
-
-; X.A = place, Y = picture now -> X = picture: the nearest, but stays if it is less than .65 away
-choose: sty p0
-        cpx p0
-        beq @stay_or_next
-        bcs @above
-        inx                     ; below: X + 1 = Y?
-        cpx p0
-        bne @near               ; no
-        cmp #<(256 - 166)       ; yes: stay while it is less than .65 below
-        bcs @done
-        dex
-        rts
-@near:  dex
-@above: cmp #128                ; round
-        bcc @done
-        inx
-@done:  rts
-@stay_or_next:
-        cmp #166
-        bcc @done
-        inx
-        rts
-
 ; ---------------------------------------------------------------------------
 ; What the ball hit -> sounds, score
 events: lda hit

@@ -50,8 +50,34 @@ physics:
         inc gate
 :       lda #0
         sta moved
-        lda #4
-        sta steps
+        sta stride
+        ldx #4
+        lda glow                ; several balls: those that are not fast, and not where a flipper moves, take two long steps
+        beq @four
+        clc
+        lda vx+1
+        adc #>(FASTEST/2)
+        cmp #>FASTEST
+        bcs @four
+        lda vy+1
+        adc #>(FASTEST/2)
+        cmp #>FASTEST
+        bcs @four
+        ldy by+1
+        cpy #FLIP_Y-4
+        bcs @flips
+        cpy #HANG_Y-4
+        bcc @two
+        cpy #UP_Y+36
+        bcs @two
+@flips: lda button
+        ora button+1
+        ora pose
+        ora pose+1
+        bne @four
+@two:   inc stride
+        ldx #2
+@four:  stx steps
 @step:  jsr step
         lda lost
         bne @done
@@ -87,11 +113,21 @@ slow:   ldy #0
 .endmacro
 
 step:   jsr move_flippers
-        lda moved
-        bne :+
+        lda stride
+        beq :+
+        jsr move_flippers
+:       lda moved
+        bne :++
         SIXTEENTH vx, dx
         SIXTEENTH vy, dy
         inc moved
+        lda stride
+        beq :+
+        asl dx
+        rol dx+1
+        asl dy
+        rol dy+1
+:
 :       clc
         lda bx
         adc dx

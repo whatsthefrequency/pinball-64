@@ -112,7 +112,13 @@ next_3: lda low_on              ; between the upper and the lower flippers: the 
         ldy #>irq_3
         bne next
 next_flip:
-        ldx #LINE_FLIP
+        bit low_on
+        bpl :+
+        ldx #LINE_FLIP-3
+        lda #<irq_credit
+        ldy #>irq_credit
+        bne next
+:       ldx #LINE_FLIP
         lda #<irq_flip
         ldy #>irq_flip
 next:   stx $d012
@@ -121,6 +127,24 @@ next:   stx $d012
         lda #1
         sta $d019
         jmp $ea81
+
+.segment "RODATA"               ; (there is room)
+irq_credit:                     ; 24 rows, too late for them: so the border does not begin, and sprites can be seen there
+        lda $d011
+        and #%01110111
+        sta $d011
+        lda busy                ; (a very long frame has another bank mapped)
+        bne :+
+        lda #TITLES/2
+        sta $de00
+        jsr title_credit
+        lda bank
+        sta $de00
+:       lda $d012
+        cmp #LINE_FLIP
+        bcc :-
+        jmp irq_flip
+.segment "CODE"
 
 irq_flip:
 .if NTSC                        ; 60 pictures a second: in every sixth the game stands still, so it goes at PAL's speed

@@ -25,7 +25,15 @@ def test_the_camera_sails_over_the_whole_table_and_the_best_are_shown():
     g = title(); seen = set(); best = set(); worst = 0
     for _ in range(1500): worst = max(worst, g.frame()); seen.add((g["v_i"], g["v_j"])); best.add((g["ball_no"], points(g), said(g)[1])); assert g["state"] == TITLE and g.m[0xD015] == 63 and g["low_on"] == 128
     assert {i for i, _ in seen} == set(range(config.ALONG)) and {j for _, j in seen} == set(range(7)) and len(seen) > 100
-    assert {(1, 30000, "RECORD BY ODI"), (2, 20000, "RECORD BY THO"), (3, 10000, "RECORD BY LOK")} <= best and said(g)[0] == "FIRE OR SPACE" and worst < 5000, (best, worst)
+    assert {(1, 30000, "RECORD BY ODI"), (2, 20000, "RECORD BY THO"), (3, 10000, "RECORD BY LOK")} <= best and said(g)[0] == "FIRE OR SPACE" and worst < 5500, (best, worst)
+
+
+def test_who_made_it_and_when_take_turns_below_the_picture():
+    g = title(); g.frames(2); seen = {}
+    for f in range(0, 512, 32):
+        g.word("frames", f); titles(g, "title_credit"); m = g.m; first = m[0x43F8]; assert m[0xD015] == m[0xD01D] == 7 and m[0xD01C] == m[0xD010] == 0 and all([m[a + k] for k in range(3)] == [first, first + 1, first + 2] for a in (0x43F8, 0x47F8, 0x83F8, 0x87F8, 0xC3F8, 0xC7F8))
+        for bank in (0x4000, 0x8000, 0xC000): seen.setdefault(f & 255, set()).add(bytes(m[bank + first * 64:bank + first * 64 + 192]))
+    made = mkcrt.logo.sprites()[1408:]; assert all(seen[f] == {made[:192] if f < 128 else made[192:]} for f in seen)
 
 
 def test_fire_begins_a_game_once_the_logo_is_there():

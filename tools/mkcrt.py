@@ -192,7 +192,7 @@ def tables():
                ball_mid=[(MID_BALLS[min(MID_BALLS, key=lambda m: (abs(m - d), m))] - 0x80) * 4 for d in range(SMALL, BIG + 1)]); at = 0; assert sets["low"][3][0] == sets["low"][3][1]
     for n, v in low.items(): o.append(f"{n} = LOW_AT + {at}"); at += len(v)
     assert at < 256; o += ["LOW_AT = $0700", f"LOW_SIZE = {at}"]                    # copied there once, by title_boot
-    main, o = o, []; shapes = logo.sprites(); w("low_tables", sum(map(list, low.values()), [])); w("logo", shapes[:896]); w("word", shapes[896:] + bytes(384)); lohi("sail_i", wave(ALONG - 1, .1)); lohi("sail_j", wave(ASIDE - 1, .6)); w("text_best", message("FIRE OR SPACE/RECORD BY")); w("text_name", message("WELL PLAYED!/YOUR NAME")); w("text_power", message("POWER")[:14]); w("first_names", [list(FONT).index(c) for c in "ODITHOLOK"])
+    main, o = o, []; shapes = logo.sprites(); w("low_tables", sum(map(list, low.values()), [])); w("logo", shapes[:896]); w("word", shapes[896:1408] + bytes(384)); w("credit", shapes[1408:]); lohi("sail_i", wave(ALONG - 1, .1)); lohi("sail_j", wave(ASIDE - 1, .6)); w("text_best", message("FIRE OR SPACE/RECORD BY")); w("text_name", message("WELL PLAYED!/YOUR NAME")); w("text_power", message("POWER")[:14]); w("first_names", [list(FONT).index(c) for c in "ODITHOLOK"])
     (BUILD / "title.inc").write_text("\n".join(o) + "\n"); o = main
     (BUILD / "data.inc").write_text("\n".join(o) + '\n.segment "CODE"\n'); print(f"{LAST} of 128 chunks; pixels of the flippers that do not fit in their sprites: {lost}; {len(eyes())} characters of eyes")
 
@@ -206,12 +206,13 @@ def link():
     for b in range(4): put(MAP + 2 * b, 0, m["near"][b * 64:b * 64 + 64].tobytes()); put(MAP + 2 * b + 1, 0, m["face"][b * 64:b * 64 + 64].tobytes())
     for p in range(config.POSES): c, k = FLIP + p // 4 * 2, p % 4 * 1024; put(c, k, m["low_near"][p].tobytes()); put(c, 4096 + k, m["low_face"][p].tobytes()); put(c + 1, k, m["low_arm"][p].tobytes()); put(c + 1, 4096 + k, m["up_arm"][p].tobytes()); put(UP_MAPS + p // 4, k, m["up_near"][p].tobytes()); put(UP_MAPS + p // 4, 4096 + k, m["up_face"][p].tobytes())
     for i in range(ALONG): put(PROJ + i // 16, i % 16 * 512, projection(i)); put(RAIL + i // 32, i % 32 * 256, rail(i))
-    tunes = music.build()[0]; title = (CART / "title.bin").read_bytes(); room = [[7, 0], [LISTS, 0], [MUSIC + len(tunes) // 8192, len(tunes) % 8192], [TITLES, len(title)]]; there = {}
+    tunes = music.build()[0]; title = (CART / "title.bin").read_bytes(); room = [[7, 0], [LISTS, 0], [MUSIC + len(tunes) // 8192, len(tunes) % 8192], [TITLES, len(title)], [1, 1024]]; there = {}
     for v in sorted(range(VIEWS), key=lambda v: -len(lit[v])):                   # the lists of the lamps; the same one only once
         b = lamp_list(lit[v])
         if b not in there: slot = next(r for r in room if r[1] + len(b) <= 8192); there[b] = tuple(slot); put(*slot, b); slot[1] += len(b)
         chunk, at = there[b]; c = packed(d["colors"][v]); put(VIEW + v // 8, v % 8 * 1024, d["screens"][v].tobytes() + c[18:].tobytes() + struct.pack("<HB", (0xA000 if chunk & 1 else 0x8000) + at, chunk // 2))
         for g in range(3): h = v % 21 * 3 + g; put(COLOUR + v // 21, h // 2 * 256 + h % 2 * 120, c[g * 6:g * 6 + 6].tobytes())
+    assert boot[123:8186].count(255) == 8063 and room[-1][1] < 8186              # behind the code that starts it, before the vectors
     sets = all_flippers(); shapes = sets["low"][0] + sets["up"][0]; [put(SHAPES + k // 8192, 0, shapes[k:k + 8192]) for k in range(0, len(shapes), 8192)]
     print("bytes left for lists of lamps:", sum(8192 - r[1] for r in room))
     [put(MUSIC + k // 8192, 0, tunes[k:k + 8192]) for k in range(0, len(tunes), 8192)]

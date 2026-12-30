@@ -9,6 +9,8 @@ LOGO_SHAPE = FLIP_SHAPE
 LOGO_WIDE  = 6
 LOGO_SMALL = 8
 LOGO_Y     = 96
+CREDIT     = FLIPPERS + (LOGO_WIDE+LOGO_SMALL)*64      ; two texts of three sprites, in the border below the picture
+CREDIT_Y   = 3                  ; the beam is there in line 259 first
 SPEED_I    = 94                 ; steps of the two waves the camera follows: 256 = one of 256 a frame
 SPEED_J    = 146
 NAME_WAIT  = 18                 ; a key that is held: frames until the next letter, and then between them
@@ -67,6 +69,38 @@ title_start:
         sta state
         rts
 
+; Who made it, and when: in turn, 2.6 seconds each. Called at the last lines of the picture
+title_credit:
+        lda #0
+        sta $d01c
+        sta $d010
+        lda #%00000111
+        sta $d015
+        sta $d01d
+        lda #CREDIT_SHAPE
+        bit frames
+        bpl :+
+        lda #CREDIT_SHAPE+3
+:       ldx #0
+        ldy #0
+@next:  ALL_SCREENS $43f8, x
+        pha
+        lda credit_x,x
+        sta $d000,y
+        lda #CREDIT_Y
+        sta $d001,y
+        pla
+        clc
+        adc #1
+        iny
+        iny
+        inx
+        cpx #3
+        bne @next
+        rts
+CREDIT_SHAPE = (CREDIT - $4000) / 64
+credit_x: .byte 112, 160, 208
+
 ; Once a frame, while state = TITLE
 title_frame:
         clc                     ; the camera: along and aside in waves of their own
@@ -114,6 +148,26 @@ title_frame:
         sta joy
         jmp game_init
 title_top:
+:       lda $d011               ; not before the beam is through the credit in the border
+        bmi :+
+        lda $d012
+        cmp #LINE_FLIP-3
+        bcs :-
+.if NTSC                        ; (the last line is 262: it ends at the top)
+        cmp #CREDIT_Y+22-7
+        bcc :-
+        bcs :++
+:       bmi :--
+.else
+        bcc :++
+:       lda $d012
+        cmp #CREDIT_Y+22         ; and through the empty lines of its sprites
+        bcc :--
+.endif
+:       lda $d011               ; 25 rows: the border closes again
+        and #$7f                ; (that bit is the next interrupt's line, not the beam's)
+        ora #%00001000
+        sta $d011
         ldx #LOGO_WIDE-1
         ldy #LOGO_WIDE*2-2
 :       lda wide_x,x
@@ -147,6 +201,10 @@ wide_x: .byte 40, 88, 136, 184, 232, <280
 
 ; The sprites are the ball's and the flippers' again
 own_sprites:
+        lda $d011
+        and #$7f                ; (that bit is the next interrupt's line, not the beam's)
+        ora #%00001000
+        sta $d011
         lda #0
         sta $d015
         sta $d017
@@ -187,6 +245,12 @@ omen_frame:
         bcc @out
         bne :+
         jsr own_sprites
+        lda #1                  ; and then there are more balls
+        sta multi
+        lda #MORE
+        sta queue
+        lda #45
+        sta spit_in
         clc
 @out:   rts
 :       lda logo_on             ; not loaded yet
@@ -437,6 +501,17 @@ load_logo:
         inx
         cpx #224
         bne :-
+        ldx #0
+:
+.repeat 2, K                    ; and who made it
+        lda credit + K*192,x
+        sta CREDIT + K*192,x
+        sta CREDIT + $4000 + K*192,x
+        sta CREDIT + $8000 + K*192,x
+.endrepeat
+        inx
+        cpx #192
+        bne :-
         beq @loaded
 @ball:
 .repeat MID_BALLS, K
@@ -599,6 +674,319 @@ spit:   lda #<MOUTH_X
         sta vx+1
         lda #FX_LAUNCH
         jmp fx
+
+; The ball lies still for 2.5 seconds, balanced on something: the table shakes by itself. Not if a flipper is held, or at the lower ones
+unstick:
+        lda button
+        ora button+1
+        bne @moves
+        lda gate
+        beq @moves
+        lda by+1
+        cmp #200
+        bcs @moves
+        ldx vx+1                ; slower than 256 both ways?
+        inx
+        cpx #2
+        bcs @moves
+        ldx vy+1
+        inx
+        cpx #2
+        bcs @moves
+        inc lying
+        bpl @out
+        lda #>-2500
+        sta vy+1
+        lda frames
+        and #4
+        sec
+        sbc #2
+        sta vx+1
+        lda #8
+        sta shake
+        lda #FX_NUDGE
+        jsr fx
+@moves: lda #0
+        sta lying
+@out:   rts
+
+; ---------------------------------------------------------------------------
+; Fire while the ball is on the table: a push up and to the side. Left or right with it says to which side; else away from
+; the wall, or in the middle away from the gap between the flippers
+nudge:  lda fire_new
+        and #16
+        beq @no
+        lda gate
+        beq @no
+        lda #8
+        sta shake
+        lda tilt
+        clc
+        adc #NUDGE
+        sta tilt
+        bcs @tilt
+        ldx #FX_NUDGE
+        cmp #WARNING
+        bcc :+
+        lda #M_GROWL            ; the next one is too much
+        ldx #60
+        jsr say
+        ldx #FX_GROWL
+:       txa
+        jsr fx
+        lda #<-NUDGE_UP
+        sta p1
+        lda #>-NUDGE_UP
+        ldx #vy-vx
+        jsr faster
+        ldy #0                  ; 0 = to the right
+        lda joy
+        and #LEFT_KEY|RIGHT_KEY
+        cmp #LEFT_KEY
+        beq @left
+        cmp #RIGHT_KEY
+        beq @right
+        lda bx+1
+        cmp #MIDDLE-12
+        bcc @right
+        cmp #MIDDLE
+        bcc @left
+        cmp #MIDDLE+12
+        bcc @right
+@left:  lda #<-NUDGE_SIDE
+        sta p1
+        lda #>-NUDGE_SIDE
+        bne @push
+@right: lda #<NUDGE_SIDE
+        sta p1
+        lda #>NUDGE_SIDE
+@push:  ldx #0
+        jmp faster
+@no:    rts
+@tilt:  inc tilted              ; Jotun wakes up: the ball is lost, and the camera flies to its face
+        inc lost
+        lda #WAIT
+        sta state
+        lda #130
+        sta timer
+        lda #FX_ROAR
+        jsr fx
+        lda #M_TILT
+        ldx #90
+        jmp say
+LEFT_KEY   = 4
+RIGHT_KEY  = 8
+NUDGE_UP   = 1300
+NUDGE_SIDE = 1100
+
+; ---------------------------------------------------------------------------
+; Does the ball get on the bridge now, or into Jotun's mouth?
+enter:  lda by+1
+        cmp #MOUTH_LINE
+        bcs :+
+        jmp @mouth
+:       cmp #IN_Y
+        bcs @no
+        cmp #IN_Y-22
+        bcc @no
+        lda bx+1
+        cmp #IN_LEFT
+        bcc @no
+        cmp #IN_RIGHT
+        bcs @no
+        lda vy+1
+        bmi @in
+@no:    rts
+@in:    inc rail
+        sec                     ; its speed, in points of the bridge
+        lda #0
+        sbc vy
+        sta p2
+        lda #0
+        sbc vy+1
+        FACTOR
+        ldy #RAIL_IN
+        MUL
+        sta rv+1
+        lda p0
+        sta rv
+        sec                     ; and how far in it is already
+        lda #0
+        sbc by
+        sta p2
+        lda #IN_Y
+        sbc by+1
+        tay
+        lda #RAIL_IN
+        FACTOR
+        MUL
+        sta rs+1
+        lda p0
+        sta rs
+        ldy p2
+        MUL
+        clc
+        adc rs
+        sta rs
+        bcc :+
+        inc rs+1
+:       lda #0
+        sta vx
+        sta vx+1
+        sta vy
+        sta vy+1
+        ldx rs+1
+        jsr on_road
+        lda #FX_RAIL
+        jmp fx
+@mouth: lda #EATEN
+        sta state
+        lda #110
+        sta timer
+        lda #FX_GROWL
+        jsr fx
+        lda goals
+        and #8
+        bne :+
+        ldx #3
+        lda #M_EATEN
+        jsr done
+        jmp @more
+:       lda #M_EATEN
+        ldx #60
+        jsr say
+@more:  lda #$10
+        jmp add_hundreds
+
+; The camera glides after the ball, and looks a little ahead of it
+camera: lda state               ; to Jotun's face
+        cmp #EATEN
+        beq @giant
+        lda tilted
+        beq :+
+@giant:
+        lda #0
+        sta goal
+        lda #ALONG-1
+        sta goal+1
+        ldx #0
+        jsr glide
+        lda #0
+        sta goal
+        lda #ASIDE/2
+        sta goal+1
+        jmp @aside
+:       lda lost
+        beq :+
+        rts
+:       jsr look_at
+        lda see_rail            ; on the rails: far enough ahead that the ball stays in the picture
+        beq @roll
+        ldx rs+1
+        cpx #TOP_OF_ROAD-14
+        bcc @roll
+        clc
+        lda see_y
+        adc #34
+        bcc @there
+        lda #255
+        bcs @there
+@roll:  lda see_v+1              ; 8 frames ahead: speed / 128
+        sta p1
+        lda see_v
+        asl
+        rol p1
+        lda p1
+        bmi @up
+        clc
+        adc see_y
+        bcc @there
+        lda #255
+        bne @there
+@up:    clc
+        adc see_y
+        bcs @there
+        lda #0
+@there: tax
+        lda cam_of,x            ; 1/4 places
+        sta goal+1
+        lda #0
+        lsr goal+1
+        ror
+        lsr goal+1
+        ror
+        sta goal
+        ldx #0
+        jsr glide
+        ldx see_x               ; aside: a little with the ball
+        lda aside_of,x          ; 1/32 places
+        ldx #0
+        stx goal+1
+.repeat 3
+        asl
+        rol goal+1
+.endrepeat
+        sta goal
+@aside: ldx #cam_j-cam_i
+        jsr glide
+pick:   ; the picture to show: it changes when the camera is well on its way to the next
+        lda cam_i
+        ldx cam_i+1
+        ldy w_i
+        jsr choose
+        stx w_i
+        lda cam_j
+        ldx cam_j+1
+        ldy w_j
+        jsr choose
+        stx w_j
+        rts
+
+; Camera X: an eighth of the way to the goal
+glide:  sec
+        lda goal
+        sbc cam_i,x
+        sta p0
+        lda goal+1
+        sbc cam_i+1,x
+.repeat 3
+        cmp #$80
+        ror
+        ror p0
+.endrepeat
+        sta p1
+        clc
+        lda cam_i,x
+        adc p0
+        sta cam_i,x
+        lda cam_i+1,x
+        adc p1
+        sta cam_i+1,x
+        rts
+
+; X.A = place, Y = picture now -> X = picture: the nearest, but stays if it is less than .65 away
+choose: sty p0
+        cpx p0
+        beq @stay_or_next
+        bcs @above
+        inx                     ; below: X + 1 = Y?
+        cpx p0
+        bne @near               ; no
+        cmp #<(256 - 166)       ; yes: stay while it is less than .65 below
+        bcs @done
+        dex
+        rts
+@near:  dex
+@above: cmp #128                ; round
+        bcc @done
+        inx
+@done:  rts
+@stay_or_next:
+        cmp #166
+        bcc @done
+        inx
+        rts
+
 
 ; While the plunger is pulled: how far, next to the score. 13 blocks, two frames each. A soft launch is green, more is yellow
 POWER_AT = $4000+26

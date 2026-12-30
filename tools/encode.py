@@ -129,6 +129,30 @@ def build_band(cells, can, lamp, cover, own, shared, pal, ntiles, seed=0, iters=
             cand = np.concatenate([tiles[j:j + 1], mine[mem[:24]]]); R = shown(cand); d = cost(R, T(mem)).view(len(mem), len(cand), M).min(2).values.mean(0); new[j] = cand[int(d.argmin())]
         if dead and it < iters - 2: new[dead] = pick(e, len(dead))
         tiles = new
+    # Swaps: the tiles that would be missed least go, new ones come where the picture is most wrong. Kept only if the whole band gets better
+    def per_tile(ts, at): R = shown(ts); return cost(R, at).view(-1, len(ts), M).min(2).values
+    def settle(ts):
+        _, k = assign(ts); t = k // M; new = ts.copy(); order = np.argsort(t + rng.random(n) * .999); start = np.searchsorted(t[order], np.arange(len(ts) + 1))
+        for j in range(len(ts)):
+            mem = order[start[j]:start[j + 1]][:256]
+            if not len(mem): continue
+            cand = np.concatenate([ts[j:j + 1], mine[mem[:32]]]); d = cost(shown(cand), T(mem)).view(len(mem), len(cand), M).min(2).values.mean(0); new[j] = cand[int(d.argmin())]
+        return new
+    total = lambda ts: float(assign(ts)[0].sum()); was = first = total(tiles); many = ntiles // 6; swapped = 0
+    for turn in range(int(os.environ.get("SWAPS", 24))):
+        two = [torch.topk(per_tile(tiles, slice(i, i + 4096)), 2, 1, largest=False) for i in range(0, n, 4096)]; e = torch.cat([x.values for x in two]); at = torch.cat([x.indices for x in two]).cpu().numpy(); missed = np.bincount(at[:, 0], (e[:, 1] - e[:, 0]).cpu().numpy().astype(float), ntiles)
+        gone = np.zeros(ntiles, bool); heir = [np.bincount(at[at[:, 0] == t, 1], minlength=1).argmax() if (at[:, 0] == t).any() else -1 for t in range(ntiles)]; needed = set()
+        for t in np.argsort(missed):              # not the one that has to do its work instead
+            if gone.sum() >= many: break
+            if t in needed or (tiles[t] == 0).all() or heir[t] >= 0 and gone[heir[t]]: continue
+            gone[t] = True; needed.add(heir[t])
+        left = tiles[~gone]; now, _ = assign(left); cand = np.unique(pick(now, 700), axis=0); D = torch.cat([per_tile(cand, slice(i, i + 4096)) for i in range(0, n, 4096)]); came = []
+        for _ in range(int(gone.sum())): g = (now[:, None] - D).clamp(min=0).sum(0); j = int(g.argmax()); came.append(cand[j]); now = torch.minimum(now, D[:, j])
+        del D; trial = settle(settle(np.concatenate([left, np.array(came)]))); e = total(trial)
+        if e < was: tiles, was = trial, e; swapped += len(came)
+        else: many = many * 2 // 3
+        if many < 2: break
+    print(f"swaps: error {first / n:.4f} -> {was / n:.4f} a cell, {swapped} tiles changed in {turn + 1} turns", flush=True)
     # Tile 0 is black in every band: then a band edge that comes a little late cannot be seen in the dark.
     e, k = assign(tiles); black = np.nonzero((tiles == 0).all(1))[0]; drop = int(black[0]) if len(black) else int(np.bincount(k // M, minlength=ntiles).argmin()); tiles = np.concatenate([np.zeros((1, 8), np.uint8), tiles[:drop], tiles[drop + 1:]]); R = shown(tiles)
     return tiles, lambda a, b: cost(R, slice(a, b))
@@ -197,6 +221,25 @@ def follow_floor(screens, colors, charset):
             if len(floor): k = np.nonzero((colors[v, s] == 6) & (g[screens[v, s]] == 0xFF).all(1))[0] + r0 * 40; screens[v, k] = floor[0]; colors[v, k] = 8
 
 
+def plain(v):
+    """The cells of picture v that are one colour all over"""
+    c = np.asarray(Image.open(BUILD / f"frames/table/{v:03d}.png").convert("RGB")).astype(np.int16).reshape(23, 8, 40, 8, 3).transpose(0, 2, 1, 3, 4).reshape(920, 64, 3); return np.abs(c - np.median(c, 1)[:, None]).max((1, 2)) < 26
+
+
+def clean(screens, colors, charset, shared, flat, lit):
+    """There a few loose dots of another colour go: such a cell gets the tile without any, where its band has it"""
+    done = 0
+    for v in range(len(screens)):
+        sets = charset[config.part(v // config.ASIDE)]; im = decode_index(screens[v], colors[v], sets, shared).reshape(23, 8, 40, 8).transpose(0, 2, 1, 3).reshape(920, 64); lamp = {k for k, _, _ in lit[v]}
+        for k in np.nonzero(flat[v])[0]:
+            n = np.bincount(im[k], minlength=16); c = int(n.argmax()); g = sets[next(b for b, (_, r1) in enumerate(BANDS) if k < r1 * 40)]
+            if not 0 < 64 - n[c] <= 12 or k in lamp: continue
+            byte, look = (0x55 * list(shared).index(c), colors[v, k]) if c in shared else (0xFF, 8 + c); t = np.nonzero((g == byte).all(1))[0]
+            if byte in (0x55, 0xAA) and look < 8: look = 8
+            if len(t): screens[v, k], colors[v, k] = t[0], look; done += 1
+    print(done, "plain cells cleaned")
+
+
 def main():
     if sys.argv[1:]: return encode(int(sys.argv[1]), int(sys.argv[2]))
     from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -208,7 +251,7 @@ def main():
         parts = [[np.load(enc / f"band{h}{b}.npz") for b in range(4)] for h in range(3)]; whole = lambda n: np.concatenate([np.concatenate([p[n] for p in q], 1) for q in parts]); charset = np.zeros((3, 4, 256, 8), np.uint8)
         for q, c in zip(parts, charset):
             for a, p in zip(c, q): a[:len(p["charset"])] = p["charset"]
-        screens, colors = whole("screens"), whole("colors"); follow_floor(screens, colors, charset); np.savez(enc / "table.npz", screens=screens, colors=colors, charset=charset, shared=shared)
+        screens, colors = whole("screens"), whole("colors"); follow_floor(screens, colors, charset); clean(screens, colors, charset, shared, list(pool.map(plain, views, chunksize=16)), lit); np.savez(enc / "table.npz", screens=screens, colors=colors, charset=charset, shared=shared)
         d = BUILD / "preview"; d.mkdir(exist_ok=True); [f.unlink() for f in d.glob("*.png")]; list(pool.map(preview, [views[i::6] for i in range(6)]))
 
 

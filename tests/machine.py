@@ -42,7 +42,7 @@ class Game(CPU):
         """Runs a routine until it returns. -> cycles"""
         self.x, self.a, self.y = x, a, y; self.push(0xFF); self.push(0xFE); self.pc = labels()[name]; cycles = 0
         while self.pc != 0xFFFF:
-            pc = self.pc; op = self.m[pc]; self.step(); cycles += CYCLES[op] + (op in BRANCH and self.pc != pc + 2)
+            pc = self.pc; op = self.rd(pc); self.step(); cycles += CYCLES[op] + (op in BRANCH and self.pc != pc + 2)
             assert cycles < 200000, f"{name} did not return"
         return cycles
 

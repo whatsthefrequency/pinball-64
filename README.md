@@ -7,18 +7,28 @@ and Ragnarok begins.
 
 ![The title screen: the camera sails over the table, with the name of the game in front](docs/title.gif)
 
-![Pulling the plunger with the power bar, and a launch all the way round. The new upper left flipper knocks the ball at Thor's hammer](docs/launch.gif)
+![Multiball: three balls on the table at once in Ragnarok](docs/multiball.gif)
 
-![The new upper right flipper shoots the ball up the rainbow bridge, and it rolls down the rails](docs/bridge.gif)
+![Pulling the plunger with the power bar, and a launch all the way round. The upper left flipper knocks the ball at Thor's hammer](docs/launch.gif)
+
+![The upper right flipper shoots the ball up the rainbow bridge, and it rolls down the rails](docs/bridge.gif)
 
 ![Ragnarok: its name is hammered on to the table, which flashes through new colours](docs/ragnarok.gif)
 
 <sub>Recorded from the cartridge in VICE, played by the test robot.</sub>
 
-## What's new in 1.2
+## What's new in 1.3
 
 **New**
-- Two new upper flippers. The right one catches a soft launch and can shoot at the rainbow bridge. The left one hangs along the wall: let the ball roll past, or knock it at Thor's hammer or up to the giant
+- Multiball! When Ragnarok begins, Jotun spits out two more balls. They bounce off each other, and the turn is only over when the last one is lost
+
+**Better**
+- A sharper and calmer picture
+- The title screen says who made it
+
+## What was new in 1.2
+
+**New**
 - A power bar when you pull the plunger. Green is a soft launch, yellow goes all the way round
 - Ragnarok now announces itself in big letters, and the whole table flashes through new colours
 
@@ -27,6 +37,7 @@ and Ragnarok begins.
 - New light, with real shadows, also under the ball
 - More detail, and a clearer rainbow road
 - The camera moves in smaller steps: 64 places along the table instead of 40
+- The upper flippers have moved and are smaller. The right one catches a soft launch and can shoot at the rainbow bridge. The left one hangs along the wall: let the ball roll past, or knock it at Thor's hammer or up to the giant
 - The rune stones, bumpers and lanes have moved, so every flipper has something to aim at
 - The texts mention the joystick too, not only the space bar
 
@@ -63,7 +74,10 @@ Four flippers, three bumpers, slingshots, and four goals. The lamps in the shiel
 | Hammer | strike Thor's hammer three times |
 | Giant | shoot the ball into Jotun's mouth |
 
-With all four done it is Ragnarok: for 40 seconds everything scores five times as much. You have three balls, and one that is lost in the first seconds is given back.
+With all four done it is Ragnarok: for 40 seconds everything scores five times as much, and Jotun spits out two more balls.
+The camera follows the lowest one, and the turn is over when the last one is lost. With all three on the table the game runs a little slower.
+
+You have three turns, and a ball that is lost in the first seconds of one is given back.
 
 The three best scores are shown on the title screen with their players' initials: left and right choose a letter, fire or space takes it.
 They are kept until the machine is switched off.

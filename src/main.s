@@ -30,6 +30,9 @@ COLOR_FROM = 98                 ; the colours are written from between these lin
 .ifndef COLOR_TO
 COLOR_TO   = 128 - 20 * NTSC    ; and a frame with much to do lets the beam win. American frames are shorter
 .endif
+.ifndef MULTI_TO
+MULTI_TO   = 145 - 20 * NTSC   ; the same with several balls: they wait for the colours
+.endif
 
 .segment "ZEROPAGE"
 .include "vars.s"
@@ -55,6 +58,7 @@ start:  jmp init
 .include "game.s"
 .include "goals.s"
 .include "title.s"
+.include "multi.s"
 
 ; ---------------------------------------------------------------------------
 ; This is where the first picture's characters will be, and is needed only once. (Not in its first lines: they are cleared here)
@@ -249,7 +253,8 @@ loop:   lda logo_due            ; the title screen begins
         lda $d012
         cmp #COLOR_FROM
         bcc @beam
-        cmp #COLOR_TO
+        ldx glow                ; (with more balls the interrupt waits for them, so there is time later too)
+        cmp colour_to,x
         bcs @beam
         lda #1
         sta flip_req
@@ -289,6 +294,7 @@ load:   sty @d+2
         rts
 
 sprite_colour: .byte 1, 11, 15, BLADE_OWN, BLADE_OWN, BLADE_OWN, BLADE_OWN, 0
+colour_to:     .byte COLOR_TO, MULTI_TO
 sprite_shape:  .byte BALL_SHAPE, BALL_SHAPE+1, BALL_SHAPE+2, 0, 0, 0, 0, BALL_SHAPE+3
 
 .segment "ZEROPAGE"

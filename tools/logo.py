@@ -37,12 +37,27 @@ SMALL = lambda: draw([("PINBALL", 10, 26)], 96, (2, 1), (16, 14, 3), 3.6)
 
 RAGNAROK = lambda: np.concatenate([draw([(c, 4, 0)], 12, (2, 2), (14, 30, 5), 4.4) for c in "RAGNAROK"], 1)      # a sprite for each letter
 
+# Who made it, and when: in the border below the picture, in turn. As in You vs Him Boxing
+CREDIT = "BY WTF AS", "2026-27"
+BLOCKS = dict(
+    B="111110 110011 110011 111110 110011 110011 110011 111110", Y="110011 110011 110011 011110 001100 001100 001100 001100", W="1100011 1100011 1100011 1101011 1101011 1101011 1111111 0110110", T="111111 111111 001100 001100 001100 001100 001100 001100",
+    F="111111 111111 110000 111110 111110 110000 110000 110000", A="011110 111111 110011 110011 111111 110011 110011 110011", S="011111 111111 110000 111110 011111 000011 111111 111110", **{" ": " ".join(["000"] * 8), "-": "0000 0000 0000 1111 1111 0000 0000 0000",
+    "2": "111110 111111 000011 011111 111110 110000 111111 111111", "0": "011110 111111 110011 110011 110011 110011 111111 011110", "6": "011111 111111 110000 111110 111111 110011 111111 011110", "7": "111111 111111 000011 000110 001100 001100 001100 001100"})
+
+
+def credit(text):
+    """-> 21 x 72 dots, in the middle"""
+    a = np.concatenate([np.array([[int(c) for c in r] + [0] for r in BLOCKS[t].split()]) for t in text], 1)[:, :-1]; out = np.zeros((21, 72), np.uint8); x = (72 - a.shape[1]) // 2; out[:8, x:x + a.shape[1]] = a; return out
+
 
 def sprites():
-    """-> 14 x 64 bytes, and 8 x 64 for Ragnarok"""
+    """-> 14 x 64 bytes, 8 x 64 for Ragnarok, and 2 x 3 x 64 for who made it"""
     out = b""
     for a in (JOTUN(), SMALL(), RAGNAROK()):
         for x in range(0, a.shape[1], 12): out += (a[:, x:x + 12].reshape(21, 3, 4) * [64, 16, 4, 1]).sum(2).astype(np.uint8).tobytes() + b"\0"
+    for text in CREDIT:
+        a = credit(text)
+        for x in range(0, 72, 24): out += np.packbits(a[:, x:x + 24], 1).tobytes() + b"\0"
     return out
 
 

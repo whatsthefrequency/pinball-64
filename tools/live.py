@@ -38,7 +38,7 @@ class Live:
         for line in self.mon.cmd(f"m ${first:04x} ${last:04x}", re.compile(rb">C:%04x .*\(C:\$\w+\) $" % (last & 0xFFF0), re.S)).splitlines():
             f = re.match(r">C:(\w{4})  ((?:\w\w ? ?)+)", line)
             if f: a = int(f[1], 16); b = bytes.fromhex(f[2].replace(" ", "")); self.m[a:a + len(b)] = b
-    def next(self): self.mon.go(); self.read(0, 0x9F); self.read(0x400, 0x4FF)
+    def next(self): self.mon.go(); self.read(0, 0x9F); self.read(0x330, 0x36F); self.read(0x400, 0x4FF)
     def frame(self, joy): self.mon.cmd(f"r a = ${0x7F ^ joy:02x}"); self.next()
     def start(self):
         """From the title screen into the game"""
@@ -83,12 +83,13 @@ def expected(i, j, poses, jolt, lamps):
 
 
 def robot(g, held):
-    """Pulls the plunger, and presses a flipper when the ball is near it, sometimes too early or too late"""
+    """Pulls the plunger, and presses a flipper when a ball is near it, sometimes too early or too late"""
     x, y = g.word("bx") / 256, g.word("by") / 256
     if g["state"] > 3: return 16 * (g["frames"] >> 2 & 1)              # its name is AAA
-    if g["rail"]: return 0
+    on, at = LABELS["ex_on"], LABELS["ex_ball"]; more = [(g.m[at + 8 * k + 1], g.m[at + 8 * k + 3]) for k in (0, 1) if g.m[on + k]]      # Ragnarok's other balls
+    if g["rail"] and not more: return 0
     if g["state"] or x > 115 and y > 228: return 2 if g["charge"] < 16 + 4 * g["ball_no"] - 2 and not g["state"] else 0
-    for i in (0, 1): held[i] = max(0, held[i] - 1) or (12 if (208 < y < 236 or config.near_upper(x, y)) and (x < 58) == (i == 0) and random.random() < .2 else 0)
+    for i in (0, 1): held[i] = max(0, held[i] - 1) or (12 if any((208 < v < 236 or config.near_upper(u, v)) and (u < 58) == (i == 0) for u, v in [(x, y)] * (not g["rail"]) + more) and random.random() < .2 else 0)
     return 4 * (held[0] > 0) + 8 * (held[1] > 0)
 
 

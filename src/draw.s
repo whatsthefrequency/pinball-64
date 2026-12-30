@@ -229,10 +229,15 @@ draw_colors:
 .segment "RODATA"               ; (there is room)
 rest_now:                       ; what the interrupt left to the main program
         inc busy
-        lda #0
-        sta owed
+        lda owed
+        ldx #0
+        stx owed
+        cmp #2
+        beq @all
         jsr game_rest
-        lda #0
+        jmp :+
+@all:   jsr game_go
+:       lda #0
         sta busy
         lda bank
         sta $de00

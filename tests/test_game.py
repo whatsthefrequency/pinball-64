@@ -197,7 +197,7 @@ def test_the_table_has_other_colours_only_in_ragnarok():
 
 def test_ragnarok_begins_with_its_name_and_the_game_stands_still():
     g = in_play(60, 120, 500, -500); g.frames(3); g["goals"], g["level"] = 13, 3; g.call("done", x=1); g.frame(); g["save"] = 60; where = g.word("bx"), g.word("by"), g.word("vx"), g.word("vy"), g["timer"]
-    assert g["logo_due"] == 2 and g.m[0xD015] == 0 and not g["low_on"]; g.frames(3); assert g.m[0xD015] == 0; g.wr(0xDE00, mkcrt.TITLES // 2); g.call("load_logo"); shapes = mkcrt.logo.sprites()[896:]
+    assert g["logo_due"] == 2 and g.m[0xD015] == 0 and not g["low_on"]; g.frames(3); assert g.m[0xD015] == 0; g.wr(0xDE00, mkcrt.TITLES // 2); g.call("load_logo"); shapes = mkcrt.logo.sprites()[896:1408]
     assert not g["logo_due"] and g["logo_on"] and all(bytes(g.m[a:a + 512]) == shapes for a in (0x4800, 0x8800, 0xC800)); seen = []
     while g["omen"] > 25: g.frame(FIRE * (g["omen"] & 1)); seen.append(g.m[0xD015]); assert (g.word("bx"), g.word("by"), g.word("vx"), g.word("vy"), g["timer"]) == where and not g["tilt"]
     assert seen == sorted(seen) and set(seen) == {2 ** k - 1 for k in range(min(seen).bit_length(), 9)} and seen.count(255) > 50 and [g.m[a] for a in (0xD017, 0xD01C, 0xD01D, 0xD010)] == [255, 255, 0, 128]
