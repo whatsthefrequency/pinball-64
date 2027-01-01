@@ -38,13 +38,16 @@ class Live:
         for line in self.mon.cmd(f"m ${first:04x} ${last:04x}", re.compile(rb">C:%04x .*\(C:\$\w+\) $" % (last & 0xFFF0), re.S)).splitlines():
             f = re.match(r">C:(\w{4})  ((?:\w\w ? ?)+)", line)
             if f: a = int(f[1], 16); b = bytes.fromhex(f[2].replace(" ", "")); self.m[a:a + len(b)] = b
-    def next(self): self.mon.go(); self.read(0, 0x9F); self.read(0x330, 0x36F); self.read(0x400, 0x4FF)
+    def next(self): self.mon.go(); self.read(0, 0x9F); self.read(LABELS["low_start"], LABELS["low_end"]); self.read(0x400, 0x4FF)
     def frame(self, joy): self.mon.cmd(f"r a = ${0x7F ^ joy:02x}"); self.next()
     def start(self):
         """From the title screen into the game"""
         while self["state"] == TITLE: self.frame(16 * (self["logo_on"] and self["frames"] >> 2 & 1))
         for _ in range(12): self.frame(0)
     def poke(self, name, *values): self.mon.cmd(f"> ${LABELS[name]:04x} " + " ".join(f"{b:02x}" for b in values))
+    def done(self, n):
+        """So many things are done already; with all four Ragnarok begins"""
+        self.poke("goals", 15 >> 4 - n); self.poke("level", n); self.poke("fury", 0, 4 * (n == 4)); self.poke("omen", config.OMEN * (n == 4))
     def picture(self, name): self.mon.cmd(f'screenshot "{OUT / name}.png" 2'); return np.asarray(Image.open(OUT / f"{name}.png").convert("RGB"))
     def close(self): self.mon.s.sendall(b"quit\n"); self.vice.wait(20)
     def __getitem__(self, name): return self.m[LABELS[name]]
@@ -86,10 +89,10 @@ def robot(g, held):
     """Pulls the plunger, and presses a flipper when a ball is near it, sometimes too early or too late"""
     x, y = g.word("bx") / 256, g.word("by") / 256
     if g["state"] > 3: return 16 * (g["frames"] >> 2 & 1)              # its name is AAA
-    on, at = LABELS["ex_on"], LABELS["ex_ball"]; more = [(g.m[at + 8 * k + 1], g.m[at + 8 * k + 3]) for k in (0, 1) if g.m[on + k]]      # Ragnarok's other balls
+    more = [*config.more_balls(g.m, LABELS).values()]
     if g["rail"] and not more: return 0
     if g["state"] or x > 115 and y > 228: return 2 if g["charge"] < 16 + 4 * g["ball_no"] - 2 and not g["state"] else 0
-    for i in (0, 1): held[i] = max(0, held[i] - 1) or (12 if any((208 < v < 236 or config.near_upper(u, v)) and (u < 58) == (i == 0) for u, v in [(x, y)] * (not g["rail"]) + more) and random.random() < .2 else 0)
+    for i in (0, 1): held[i] = max(0, held[i] - 1) or (12 if config.flip_now([(x, y)] * (not g["rail"]) + more, i) and random.random() < .2 else 0)
     return 4 * (held[0] > 0) + 8 * (held[1] > 0)
 
 
@@ -97,7 +100,8 @@ def main(script, *rest):
     g = Live(); [f.unlink() for f in OUT.glob("0*.png")]; log = []; bad = good = 0; rgb = {}; off = []; since = 0; gaps = {}; seen_shades = {}; held = [0, 0]; random.seed(int(os.environ.get("SEED", 1)))
     title = script == "title"
     if not title: g.start()
-    if "GOALS" in os.environ: g.poke("goals", 15 >> 4 - int(os.environ["GOALS"])); g.poke("level", int(os.environ["GOALS"])); g.poke("fury", 0, 4 * (os.environ["GOALS"] == "4")); g.poke("omen", 125 * (os.environ["GOALS"] == "4"))       # so many things done already
+    if "QUIET" in os.environ: g.poke("quiet", 1)            # no music
+    if "GOALS" in os.environ: g.done(int(os.environ["GOALS"]))
     if script in ("robot", "title"): todo = [0 if title else None] * int(rest[0]); rest = rest[1:]
     else: todo = [sum(KEYS[k] for k in keys) for keys, count in re.findall(r"([A-Z.]+)(\d+)", script) for _ in range(int(count))]
     every = int(rest[0]) if rest else 9; before = None

@@ -18,7 +18,7 @@ def player(g, held, rnd, skill=.3):
     if g["rail"]: return 0
     if g["state"] or x > 115 and y > 228: return DOWN if not g["state"] and g["charge"] < held[2] else 0
     if y < 100: held[2] = rnd.randint(4, 26)
-    for i in (0, 1): held[i] = max(0, held[i] - 1) or (12 if (208 < y < 236 or config.near_upper(x, y)) and (x < 58) == (i == 0) and rnd.random() < skill else 0)
+    for i in (0, 1): held[i] = max(0, held[i] - 1) or (12 if config.flip_now([(x, y)], i) and rnd.random() < skill else 0)
     return LEFT * (held[0] > 0) + RIGHT * (held[1] > 0) + FIRE * (rnd.random() < .006)
 
 
@@ -192,16 +192,16 @@ def test_the_table_has_other_colours_only_in_ragnarok():
     assert [*zip(code[at:at + n], code[at + n:at + 2 * n])] == config.SHADES and n == 9 and all(config.shade(k, f) == (6, 8) for k in range(4) for f in range(256)) and len({config.shade(4, f) for f in range(256)}) == 8
     g = in_play()
     for k, goal in enumerate((2, 0, 3, 1), 1): g.call("done", x=goal, a=0); assert g["level"] == k == bin(g["goals"]).count("1")
-    assert g.word("fury") == 1062 and g["omen"] == 125
+    assert g.word("fury") == config.FURY and g["omen"] == config.OMEN
 
 
 def test_ragnarok_begins_with_its_name_and_the_game_stands_still():
     g = in_play(60, 120, 500, -500); g.frames(3); g["goals"], g["level"] = 13, 3; g.call("done", x=1); g.frame(); g["save"] = 60; where = g.word("bx"), g.word("by"), g.word("vx"), g.word("vy"), g["timer"]
-    assert g["logo_due"] == 2 and g.m[0xD015] == 0 and not g["low_on"]; g.frames(3); assert g.m[0xD015] == 0; g.wr(0xDE00, mkcrt.TITLES // 2); g.call("load_logo"); shapes = mkcrt.logo.sprites()[896:1408]
+    assert g["logo_due"] == 2 and g.m[0xD015] == 0 and not g["low_on"]; g.frames(3); assert g.m[0xD015] == 0; g.titles("load_logo"); shapes = mkcrt.logo.sprites()[1]
     assert not g["logo_due"] and g["logo_on"] and all(bytes(g.m[a:a + 512]) == shapes for a in (0x4800, 0x8800, 0xC800)); seen = []
     while g["omen"] > 25: g.frame(FIRE * (g["omen"] & 1)); seen.append(g.m[0xD015]); assert (g.word("bx"), g.word("by"), g.word("vx"), g.word("vy"), g["timer"]) == where and not g["tilt"]
     assert seen == sorted(seen) and set(seen) == {2 ** k - 1 for k in range(min(seen).bit_length(), 9)} and seen.count(255) > 50 and [g.m[a] for a in (0xD017, 0xD01C, 0xD01D, 0xD010)] == [255, 255, 0, 128]
-    g.frame(); assert g["logo_due"] == 3 and not g.m[0xD015] & 0x80; g.wr(0xDE00, mkcrt.TITLES // 2); g.call("load_logo"); g.frame(); assert not g["logo_on"] and g["omen"] == 23 and [g.m[a] for a in (0xD017, 0xD01C, 0xD01D)] == [0, 0x78, 0] and g.m[0xD015] & 0x80 and (g.word("bx"), g.word("by")) == where[:2]
+    g.frame(); assert g["logo_due"] == 3 and not g.m[0xD015] & 0x80; g.titles("load_logo"); g.frame(); assert not g["logo_on"] and g["omen"] == 23 and [g.m[a] for a in (0xD017, 0xD01C, 0xD01D)] == [0, 0x78, 0] and g.m[0xD015] & 0x80 and (g.word("bx"), g.word("by")) == where[:2]
     while g["omen"]: g.frame(); assert (g.word("bx"), g.word("by")) == where[:2] and g.word("fury") > 990 and g["save"] >= 59
     g.frame(); assert (g.word("bx"), g.word("by")) != where[:2] and [g.m[0xD027 + k] for k in range(8)] == [1, 11, 15, 1, 1, 1, 1, 0]
 
@@ -240,7 +240,7 @@ def test_the_parts_of_the_table_have_what_they_need():
     """The characters are there after the start in all three banks of the VIC, and the ball's five sizes in the middle one"""
     crt = np.load(config.CART / "rom.npy"); d = np.load(config.BUILD / "enc/table.npz")["charset"]
     for k in range(3): assert crt[(mkcrt.CHARS + k) * 8192:][:8192][160:1568].tobytes() == d[k, 0, 20:196].tobytes() and crt[(mkcrt.CHARS + k) * 8192 + 2048:][:6144].tobytes() == d[k, 1:].tobytes()
-    g = in_play(); balls = mkcrt.ball_sprites()[0]; g.m[0x4E00:0x4E00 + len(balls)] = balls; g["logo_due"] = 3; g.wr(0xDE00, mkcrt.TITLES // 2); g.call("load_logo"); assert g["logo_due"] == 0
+    g = in_play(); balls = mkcrt.ball_sprites()[0]; g.m[0x4E00:0x4E00 + len(balls)] = balls; g["logo_due"] = 3; g.titles("load_logo"); assert g["logo_due"] == 0
     for d, page in mkcrt.MID_BALLS.items(): at = (d - mkcrt.SMALL) * 256; assert bytes(g.m[page * 256:page * 256 + 256]) == balls[at:at + 256]
 
 
@@ -314,3 +314,7 @@ def test_a_ball_that_lies_still_gets_a_push_but_not_when_it_is_held():
             for _ in range(140):
                 g.word("bx", round(x * 256)); g.word("by", round(y * 256)); g.word("vx", 0); g.word("vy", 0); g.frame(keys); moved += abs(g.signed("vy")) > 2000
             assert moved == (keys == 0), (x, y, keys, moved)
+
+
+def test_the_program_begins_with_the_jump_that_starts_it():
+    code = (config.CART / "main.bin").read_bytes(); assert labels()["start"] == 0x800 and code[0] == 0x4C and code[1] | code[2] << 8 == labels()["init"]

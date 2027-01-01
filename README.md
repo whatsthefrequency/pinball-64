@@ -1,4 +1,4 @@
-# Jotun Pinball BX3D
+# Jotun Pinball
 
 3D pinball on a stock PAL Commodore 64, with a camera that glides and zooms after the ball. It runs from a 1 MB EasyFlash cartridge.
 
@@ -17,7 +17,17 @@ and Ragnarok begins.
 
 <sub>Recorded from the cartridge in VICE, played by the test robot.</sub>
 
-## What's new in 1.3
+## What's new in 1.4
+
+**New**
+- By request: you can turn the music off! Press M at any time, or push the joystick up on the title screen
+- New music: Edvard Grieg's In the Hall of the Mountain King
+
+**Better**
+- Each letter of RAGNAROK lands with a blow of Thor's hammer, and then Jotun roars
+- New charset: Torment from [ZX Origins](https://damieng.com/zx-origins) by DamienG
+
+## What was new in 1.3
 
 **New**
 - Multiball! When Ragnarok begins, Jotun spits out two more balls. They bounce off each other, and the turn is only over when the last one is lost
@@ -46,10 +56,10 @@ and Ragnarok begins.
 
 **Download:** the cartridge is in the [latest release](https://github.com/whatsthefrequency/pinball-64/releases/latest).
 
-**Play:** open `jotun-pinball-bx3d.crt` in VICE, or `make run`. On real hardware it needs an EasyFlash-compatible
+**Play:** open `jotun-pinball.crt` in VICE, or `make run`. On real hardware it needs an EasyFlash-compatible
 cartridge. So far it has only been tried in VICE.
 
-**NTSC:** `jotun-pinball-bx3d-ntsc.crt` is for NTSC machines (`make ntsc`, `make run-ntsc`). It stands still in every sixth frame, so game and music go at the same speed as on PAL. Only tried in VICE.
+**NTSC:** `jotun-pinball-ntsc.crt` is for NTSC machines (`make ntsc`, `make run-ntsc`). It stands still in every sixth frame, so game and music go at the same speed as on PAL. Only tried in VICE.
 
 ## Controls
 
@@ -58,6 +68,7 @@ cartridge. So far it has only been tried in VICE.
 | Left and right flippers | left, right (up = both) | left and right shift |
 | Plunger: hold, then let go | down or fire | space |
 | Nudge | fire while the ball is in play | space |
+| Music off and on | up, on the title screen | M, at any time |
 
 With `make run` the arrow keys and space on your computer are the joystick.
 
@@ -98,6 +109,7 @@ that they share, and the C64 draws a new one up to 25 times a second.
 | Physics | four steps a frame against a map of the table's surfaces, made from the same shapes that Blender renders |
 | Lamps | 18, switched on by changing the colour of their characters |
 | Music | worked out in advance, 16 bytes for each 1/50 second, so playing it takes about 2% of the time. Flippers and effects borrow two of its three voices |
+| Sound effects | each is a short list of steps for one to three voices. With the music off they have all three, and the ball that rolls is noise through the filter |
 
 Comments in `src/main.s`, `src/irq.s` and `tools/mkcrt.py` cover the memory map, raster timing and cartridge layout.
 
@@ -108,7 +120,7 @@ The finished cartridge in `dist/` runs without that.
 
 - **Table and camera:** `tools/config.py` has the shapes, for the picture and the physics both. `world/build_table.py` has the looks. Then `make frames tiles all`.
 - **Rules and scores:** `src/goals.s`, then `make`. **Feel:** `tools/physics.py`.
-- **Tunes:** `tools/music.py`, then `make`. **Title screen:** `src/title.s` and `tools/logo.py`.
+- **Tunes:** `tools/music.py`, then `make`. **Sound effects:** `tools/sounds.py`, then `make`. **Title screen:** `src/title.s` and `tools/logo.py`.
 - The cartridge is full: something has to go before anything big can be added.
 
 `make test` runs the tests in a small 6502 emulator, whole games included. `python3 tools/live.py robot 700 4` plays the cartridge in VICE
@@ -125,10 +137,13 @@ Needs Blender, cc65, VICE, and Python 3.11+ with NumPy, Pillow, PyTorch and pyte
 **The technique:** BX3D by Benj Edwards (BX Foundry,
 [@benj-edwards](https://github.com/benj-edwards)), an experimental 3D scene codec for the NES. Moving through a 3D world
 by way of pre-rendered views that share a library of tiles is his idea. This is a separate implementation for the C64; no code is shared.
-The BX3D in this game's name is a nod to that.
+
+**The music:** In the Hall of the Mountain King, from Peer Gynt by Edvard Grieg (1875), arranged here for the C64's three voices.
+
+**The letters:** Torment font by DamienG, https://damieng.com/zx-origins. The font belongs to DamienG and is not covered by the MIT licence.
 
 **Inspiration:** [Theatre of Magic](https://pinside.com/pinball/machine/theatre-of-magic) (Bally, 1995), for what makes a good table.
-The table, theme, graphics and music here are new.
+The table, theme and graphics here are new.
 
 **Also:** colours are matched with the Colodore palette by Philip "Pepto" Timmermann and Björn Ottosson's OkLab. The palette code and
 the small 6502 emulator used by the tests come from [c64-photo-slideshow](https://github.com/aastroem/c64-photo-slideshow) (MIT).

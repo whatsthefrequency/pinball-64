@@ -10,7 +10,7 @@ CYCLES = [int(c) for c in "76083355322244662580446622244466625835563225446625804
           "2626333322224444260644442525555526263333222244442504444242424444" "2608335522224466258044662224446662583355222244662580446622244466"]
 BRANCH = {0x10, 0x30, 0x50, 0x70, 0x90, 0xB0, 0xD0, 0xF0}
 UP, DOWN, LEFT, RIGHT, FIRE = 1, 2, 4, 8, 16
-LEFT_SHIFT, RIGHT_SHIFT, SPACE = (1, 7), (6, 4), (7, 4)                # keys: which line is pulled low, which bit then is
+LEFT_SHIFT, RIGHT_SHIFT, SPACE, M_KEY = (1, 7), (6, 4), (7, 4), (4, 4)                # keys: which line is pulled low, which bit then is
 
 
 @functools.cache
@@ -23,14 +23,14 @@ class Game(CPU):
     """`g["name"]` is the byte at a label. `delay` = frames until a picture that was asked for is on screen."""
     def __init__(self, delay=2):
         ram = bytearray(65536); prog = (config.CART / "main.bin").read_bytes(); ram[0x800:0x800 + len(prog)] = prog
-        super().__init__(ram); self.bank = 0; self.sid = []; self.asked = []; self.delay = delay; self.worst = 0; self.rom = rom(); ram[0xDC00] = 0x7F; self.keys = (); self.lines = 0xFF
+        super().__init__(ram); self.bank = 0; self.sid = []; self.asked = []; self.delay = delay; self.worst = 0; self.rom = rom(); ram[0xDC00] = 0x7F; self.keys = (); self.port_1 = 0; self.lines = 0xFF
         self["v_i"] = self["loading"] = self["last_i"] = 255; a = labels()["slot_shape"]; ram[a:a + 12] = b"\xff" * 12; a = labels()["slot_rows"]; ram[a:a + 36] = b"\x3e" * 36; at = mkcrt.TITLES * 8192 + labels()["low_tables"] - 0x8000; size = 256 - 49; ram[0x700:0x700 + size] = self.rom[at:at + size]; ram[0x500:0x600] = bytes(k >> 4 for k in range(256))
-        for r in ("physics_init", "sound_init", "game_init"): self.call(r)
+        self.call("physics_init"); self.call("game_init"); self.titles("sound_init")
         self["v_i"], self["v_j"] = self["w_i"], self["w_j"]; a = labels()["best_score"]; ram[a:a + 9] = bytes((0, 0, 3, 0, 0, 2, 0, 0, 1))      # without the title screen
 
     def rd(self, a):
         a &= 0xFFFF
-        if a == 0xDC01: return 0xFF & ~sum(1 << bit for line, bit in self.keys if not self.lines >> line & 1)
+        if a == 0xDC01: return 0xFF & ~self.port_1 & ~sum(1 << bit for line, bit in self.keys if not self.lines >> line & 1)
         return self.rom[self.bank * 16384 + a - 0x8000] if 0x8000 <= a < 0xC000 else self.m[a]
     def wr(self, a, v):
         if a == 0xDE00: self.bank = v & 63
@@ -60,6 +60,9 @@ class Game(CPU):
         if len(self.asked) > self.delay: self["v_i"], self["v_j"] = self.asked.pop(0); self["v_part"] = config.part(self["v_i"])
         if self.asked: self["n_i"], self["n_j"] = self.asked[0]; self.call("preload_flippers")               # as the main program does
         self.word("frames", self.word("frames") + 1); self.m[0xDC00] = 0x7F ^ joy; c = self.call("game_frame"); self.worst = max(self.worst, c); return c
+    def titles(self, name):
+        """Runs a routine in the title's bank"""
+        self.wr(0xDE00, mkcrt.TITLES // 2); return self.call(name)
     def frames(self, n, joy=0):
         for _ in range(n): self.frame(joy)
     @property

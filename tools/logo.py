@@ -51,18 +51,12 @@ def credit(text):
 
 
 def sprites():
-    """-> 14 x 64 bytes, 8 x 64 for Ragnarok, and 2 x 3 x 64 for who made it"""
-    out = b""
-    for a in (JOTUN(), SMALL(), RAGNAROK()):
-        for x in range(0, a.shape[1], 12): out += (a[:, x:x + 12].reshape(21, 3, 4) * [64, 16, 4, 1]).sum(2).astype(np.uint8).tobytes() + b"\0"
-    for text in CREDIT:
-        a = credit(text)
-        for x in range(0, 72, 24): out += np.packbits(a[:, x:x + 24], 1).tobytes() + b"\0"
-    return out
+    """-> the 14 of the title, the 8 of Ragnarok, and for each text about who made it 3: 64 bytes each"""
+    cut = lambda a, wide, bits: b"".join(bits(a[:, x:x + wide]).tobytes() + b"\0" for x in range(0, a.shape[1], wide)); four = lambda a: (a.reshape(21, 3, 4) * [64, 16, 4, 1]).sum(2).astype(np.uint8)
+    return cut(JOTUN(), 12, four) + cut(SMALL(), 12, four), cut(RAGNAROK(), 12, four), [cut(credit(t), 24, lambda a: np.packbits(a, 1)) for t in CREDIT]
 
 
 if __name__ == "__main__":
     pal = np.array([(46, 44, 155), (0, 0, 0), (237, 241, 113), (129, 51, 56)], np.uint8); o = np.full((140, 320, 3), pal[0])
     for n in range(8): o[90:132, 36 + 32 * n:60 + 32 * n] = pal[RAGNAROK()[:, 12 * n:12 * n + 12].repeat(2, 0).repeat(2, 1)]
-   
     o[4:46, 16:304] = pal[JOTUN().repeat(2, 0).repeat(4, 1)]; o[56:77, 64:256] = pal[SMALL().repeat(2, 1)]; Image.fromarray(o).resize((1280, 560), 0).save(BUILD / "logo.png")

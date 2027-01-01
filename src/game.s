@@ -27,9 +27,12 @@ BALLS_EACH = 3
 PULL    = 26                    ; frames of a full pull; each adds EACH to the speed, WEAKEST
 NUDGE   = 100                   ; how much a nudge adds to the tilt: 256 is too much, 25 a second are forgotten
 WARNING = 150
+HARD    = 12                    ; a wall that is hit faster than this is heard better
 OVER_TIME = 150                 ; "game over", 1/12 second each. Then the title
 
 game_init:
+        lda #FX_START
+        jsr fx
         lda #BALLS_EACH
         sta ball_no
         lda #0
@@ -78,8 +81,7 @@ game_frame:
 :       lda state
         cmp #TITLE
         bne gf_game
-        jsr controls
-        jsr map_title
+        jsr keys
         jsr title_frame
         lda state               ; a game has just begun?
         bne gf_quiet
@@ -88,8 +90,6 @@ gf_quiet:
         jsr shaking
         jmp game_sound
 gf_game:
-        lda #0
-        sta early
         lda glow                ; several balls: they come first, where they were at the end of the last frame, while the beam is
         beq :+                  ; below the picture
         lda omen                ; (not under Ragnarok's name)
@@ -100,23 +100,10 @@ gf_game:
 :       lda low_on
         ora glow
         beq gf_moved
-        lda v_i                 ; the camera has moved: the upper flippers have to be there before the beam, the ball can take longer than that
-        eor last_i
-        sta view_new
-        lda v_j
-        eor last_j
-        ora view_new
-        sta view_new
+        jsr new_view            ; the camera has moved: the upper flippers have to be there before the beam, the ball can take longer than that
         beq :+
-        ldx #0
-        jsr draw_flipper
-        ldx #1
-        jsr draw_flipper
-        ldx #2
-        jsr draw_flipper
-        ldx #3
-        jsr draw_flipper
-        inc early
+        jsr draw_up
+        jsr draw_low
 :       jsr upper_flippers
 gf_moved:
         lda glow                ; and if the main program still has colours to write, all the rest is done after them
@@ -125,39 +112,36 @@ gf_moved:
         bne game_go
         lda painting
         beq game_go
-        lda #2
+        lda #OWED_ALL
         sta owed
         rts
 game_go:
-        jsr controls
+        jsr keys                ; (the title's bank, from here until the flippers are drawn: who maps another one puts it back)
         lda #0
         sta hit
         sta hard
         lda omen                ; Ragnarok begins
         beq :+
-        jsr map_title
         jsr omen_frame
         bcs gf_quiet
         jmp gf_on                 ; the ball and the flippers are there again, but nothing moves yet
 :       lda state
         bne gf_paused
-        jsr map_title
-        jsr before              ; (nudge)
+        jsr before
         lda rail
         beq :+
         jsr ride
         jmp gf_held
-:       lda tilted
+:       jsr nudge
+        lda tilted
         bne gf_held
         jsr plunger
         bcs gf_held               ; the ball lies on the plunger, and that is pulled
-        jsr physics
-        jsr map_title
+        jsr far_physics
         jsr after
 gf_held:
         lda multi
         beq :+
-        jsr map_title
         jsr more_balls
 :       lda lost
         beq gf_wait
@@ -189,7 +173,6 @@ gf_paused:
         bne gf_wait
         cmp #EATEN
         bne :+
-        jsr map_title
         jsr spit
 gf_wait:
         jmp gf_on
@@ -197,15 +180,14 @@ gf_wait:
         bne :+
         dec ball_no
         beq gf_end
-:       jsr new_ball
+:       lda #FX_SERVE
+        jsr fx
+        jsr new_ball
         jmp gf_on
 gf_name:
-        jsr map_title
         jsr name_frame
         jmp gf_on
-gf_end: lda #TITLES/2           ; one of the best scores?
-        sta $de00
-        jsr last_ball
+gf_end: jsr last_ball           ; one of the best scores?
         lda #0
         sta tilted
         lda state
@@ -225,12 +207,34 @@ gf_again:
         bne gf_wait
         dec timer
         bne gf_wait
-        jsr map_title
         jsr title_start
         jmp game_sound
 gf_new: jsr game_init
 gf_on:  jsr shaking
-        ldy #0                  ; do the flippers have to be placed anew?
+        jsr new_view            ; do the flippers have to be placed anew?
+        lda jolt
+        cmp last_jolt
+        beq :+
+        sta last_jolt
+        inc view_new
+:       jsr place_balls         ; the sprites at the top of the screen first: the beam is on its way
+        jsr draw_up
+        ldx #LINE_LOW-4         ; not if the beam is at the lower ones: those are the same sprites. Then at the beginning of the next frame
+        jsr above
+        bcc :+
+        jsr upper_flippers
+:       jsr draw_low
+        ldx #LINE_LOW-1         ; a very long frame: the interrupt at LINE_LOW was here before them. They begin after line 150
+        jsr above
+        bcs :+
+        jsr lower_flippers
+:       lda painting            ; (0 or OWED_REST) the main program has the last rows' colours left, in a race with the beam: it does the rest after them
+        sta owed
+        beq game_rest
+        rts
+; Is there another picture than in the frame before? -> view_new and Z = 0
+new_view:
+        ldy #0
         lda v_i
         cmp last_i
         beq :+
@@ -241,38 +245,8 @@ gf_on:  jsr shaking
         beq :+
         sta last_j
         iny
-:       lda jolt
-        cmp last_jolt
-        beq :+
-        sta last_jolt
-        iny
-        lsr early
-:       tya
-        ldx early               ; (they have been placed already)
-        beq :+
-        lda #0
-:       sta view_new
-        jsr place_balls         ; the sprites at the top of the screen first: the beam is on its way
-        ldx #0
-        jsr draw_flipper
-        ldx #1
-        jsr draw_flipper
-        ldx #141                ; not if the beam is at the lower ones: those are the same sprites. Then at the beginning of the next frame
-        jsr above
-        bcc :+
-        jsr upper_flippers
-:
-        ldx #2
-        jsr draw_flipper
-        ldx #3
-        jsr draw_flipper
-        ldx #144                ; a very long frame: the interrupt at line 145 was here before them. They begin after line 150
-        jsr above
-        bcs :+
-        jsr lower_flippers
-:       lda painting            ; the main program has the last rows' colours left, in a race with the beam: it does the rest after them
-        sta owed
-        beq game_rest
+:       sty view_new
+        tya
         rts
 ; C = 0: the beam is below line X, and there are lower flippers in this picture
 above:  sec
@@ -289,7 +263,7 @@ game_rest:
         jsr events
 game_sound:
         jsr goals_frame
-        jsr sound_frame
+        jsr sound_frame         ; (the title's bank is mapped)
         jmp music_frame
 
 ; The picture jolts to the side with a nudge, and trembles while Jotun roars
@@ -342,6 +316,9 @@ glare:  lda tilted
 burn:   .byte 9, 10, 15, 10
 
 ; ---------------------------------------------------------------------------
+keys:   jsr controls
+        jsr map_title
+        jmp music_key
 controls:
         lda $dc00
         eor #$1f
@@ -350,6 +327,13 @@ controls:
         ldy #$ff                ; the shift keys
         sty $dc02
         ldx #0
+        lda #$2d                ; all the lines at once: mostly nobody holds a key
+        sta $dc00
+        lda $dc01
+        sta m_line
+        and #$90
+        cmp #$90
+        beq @none
         lda #$fd
         sta $dc00
         lda $dc01
@@ -371,7 +355,16 @@ controls:
         txa
         ora #16
         tax
-:       sty $dc00
+:       lda #$ef                ; M
+        sta $dc00
+        lda $dc01
+        sta m_line
+        sty $dc00
+        lda $dc01               ; no line at all: this is fire on a joystick in port 1, and not M
+        and #$10
+        bne @none
+        sty m_line
+@none:  sty $dc00
         lda #0
         sta $dc02
         txa
@@ -398,29 +391,27 @@ controls:
 :       tya
         ora joy
         and #4
-        tax
-        lda button
-        bne :+
-        txa
+        cmp button
         beq :+
-        jsr flipper_sound
-        ldx #4
-:       stx button
-        lda joy
+        sta button
+        jsr clacks
+:       lda joy
         lsr
         lda joy
         bcc :+
         ora #8
 :       and #8
-        tax
-        lda button+1
-        bne :+
-        txa
+        cmp button+1
         beq :+
-        jsr flipper_sound
-        ldx #8
-:       stx button+1
-        rts
+        sta button+1
+        jsr clacks
+:       rts
+; A flipper has begun to move: up, or back
+clacks: cmp #1
+        lda #FX_FLIP
+        bcs :+
+        lda #FX_DROP            ; (it has no steps with music)
+:       jmp fx
 
 ; -> carry set: the ball is held
 plunger:
@@ -442,8 +433,12 @@ plunger:
         cmp #PULL
         bcs :+
         inc charge
-:       jsr map_title
-        jsr show_power
+        lda charge
+        and #3
+        bne :+
+        lda #FX_TICK
+        jsr fx
+:       jsr show_power
         jsr in_lane             ; it goes down with the plunger
         lda charge
         lsr
@@ -736,7 +731,15 @@ ball_ptr:
         beq :+
         ldy #%00000111          ; up there without its shadow
         bne @seen
-:       ldx #BEHINDS-1          ; behind something high?
+:       jsr behind
+@seen:  stx $d01b
+        lda logo_due            ; (are its shapes being loaded again?)
+        beq :+
+        ldy #0
+:       sty ball_on
+        rts
+; Is the ball behind something high? -> X = the sprites that are then, or 0. Keeps Y
+behind: ldx #BEHINDS-1
 @high:  lda bx+1
         cmp behind_x0,x
         bcc :+
@@ -748,15 +751,10 @@ ball_ptr:
         cmp behind_y1,x
         bcs :+
         ldx #%10000111
-        bne @seen
+        rts
 :       dex
         bpl @high
         ldx #0
-@seen:  stx $d01b
-        lda logo_due            ; (are its shapes being loaded again?)
-        beq :+
-        ldy #0
-:       sty ball_on
         rts
 
 ; ---------------------------------------------------------------------------
@@ -884,7 +882,14 @@ from:   lda $8000,y
 
 ; Flipper X: 0, 1 the upper left and right one, 2, 3 the lower ones. Gets its shape for this picture and position, if it has
 ; changed, and works out where its two sprites are
-draw_flipper:
+draw_low:
+        ldx #2
+        bne :+
+draw_up:
+        ldx #0
+:       jsr draw_flipper
+        inx
+draw_flipper:                   ; flipper X. Keeps X
         stx side                ; most of the time nothing has changed
         txa
         and #1
@@ -1204,7 +1209,6 @@ last_pose:  .res 4
 .segment "CODE"
 
 ; ---------------------------------------------------------------------------
-; ---------------------------------------------------------------------------
 ; What the ball hit -> sounds, score
 events: lda hit
         bne :+
@@ -1238,16 +1242,29 @@ events: lda hit
 @wall:  lda hard
         cmp #5
         bcc @other
+        cmp #HARD
         lda #FX_TAP
-        jsr fx
+        bcc :+
+        lda #FX_KNOCK
+:       jsr fx
 @other: lda hit
         and #%0010
-        beq :+
-        lda #FX_BUMPER
+        beq @no_bumper
+        ldx #FX_BUMPER          ; each has a chime of its own
+        .assert FX_BUMPER_2 = FX_BUMPER+1 .and FX_BUMPER_3 = FX_BUMPER+2, error
+        lda hit_y
+        cmp #BUMPER_Y1
+        bcc @chime
+        inx
+        cmp #BUMPER_Y2
+        bcc @chime
+        inx
+@chime: txa
         jsr fx
         lda #$01
         jsr add_hundreds
-:       lda hit
+@no_bumper:
+        lda hit
         and #%0100
         beq @no
         lda hard

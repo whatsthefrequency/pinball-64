@@ -1,6 +1,6 @@
 ; ---------------------------------------------------------------------------
-; The title screen, and the names of the three best players. This part stays in the cartridge, at $8000 in its own bank: the interrupt
-; and the main program map it before they call it. Nothing in here may map another one.
+; The title screen, the names of the three best players, and much of the game that needs no speed. With multi.s this part stays in the cartridge,
+; at $8000 in its own bank: map_title before it is called. What it calls may map another one only if that puts it back: far_physics, far_project.
 ;
 ; The camera sails over the table. The name of the game is 14 sprites: six wide ones, and below line 145 eight others (title_low,
 ; in game.s). They are in the flippers' slots, so there are no flippers on the title screen.
@@ -151,7 +151,7 @@ title_top:
 :       lda $d011               ; not before the beam is through the credit in the border
         bmi :+
         lda $d012
-        cmp #LINE_FLIP-3
+        cmp #LINE_CREDIT
         bcs :-
 .if NTSC                        ; (the last line is 262: it ends at the top)
         cmp #CREDIT_Y+22-7
@@ -199,6 +199,46 @@ title_top:
         rts
 wide_x: .byte 40, 88, 136, 184, 232, <280
 
+; M, or on the title up with the joystick: the music off, or on again
+music_key:
+        lda frames              ; (every other frame will do)
+        lsr
+        bcs @out
+        lda m_line
+        eor #$ff
+        and #$10
+        ldx state
+        cpx #TITLE
+        bne :+
+        sta p0
+        lda joy
+        and #1
+        ora p0
+:       cmp keys_old
+        beq :+
+        sta keys_old
+        tax                     ; only when it is pressed, not when it is let go
+        bne :++
+:
+@out:   rts
+:       jsr music_switch
+        lda quiet
+        beq :+
+        lda #FX_BUMPER          ; this is what it sounds like now
+        jsr fx
+:       lda state
+        cmp #TITLE
+        bne :+
+        lda #128                ; seen at once
+        sta timer
+        jmp show_music
+:       lda quiet
+        clc
+        adc #M_MUSIC_ON
+        .assert M_MUSIC_OFF = M_MUSIC_ON+1, error
+        ldx #40
+        jmp say
+
 ; The sprites are the ball's and the flippers' again
 own_sprites:
         lda $d011
@@ -218,14 +258,9 @@ own_sprites:
         sta $d01c
         lda #NONE
         sta last_i
-        ldx #7
-:       lda sprite_colour,x
-        sta $d027,x
-        dex
-        bpl :-
-        rts
+        jmp own_colours
 
-; Ragnarok begins: its name is hammered on to the table, a letter every fourth frame. -> C = 1: the ball and the flippers are away
+; Ragnarok begins: its name is hammered on to the table, a letter four times a second. -> C = 1: the ball and the flippers are away
 OMEN_BACK = 25                  ; they come back so long before the game goes on
 OMEN_Y    = 101                 ; between two band edges
 omen_frame:
@@ -288,31 +323,43 @@ omen_frame:
         bcs :+
         lda #1
         sta $d027,x
+:       lda omen                ; and when they are all there he roars
+        cmp #ROAR_AT
+        bne :+
+        lda #FX_ROAR
+        jsr fx
 :       sec
         lda #OMEN-8
         sbc omen
         bcs :+
         lda #0
-:       lsr
-        lsr
-        tax
+:       tay
+        ldx SHR4,y              ; so many letters are there
+        .assert LETTER_EACH = 16 .and FX_HAMMER_LAST = FX_HAMMER+1, error
+        beq :+
+        cpx #9
+        bcs :+
+        tya
+        and #LETTER_EACH-1      ; each is a blow of the hammer, and the last one rings
+        bne :+
         cpx #8
-        bcc :+
-        ldx #8
+        lda #FX_HAMMER
+        adc #0
+        jsr fx
 :       lda letters_on,x
         sta $d015
         sec
         rts
 word_x:     .byte 60, 92, 124, 156, 188, 220, 252, <284
-letters_on: .byte 0, 1, 3, 7, 15, 31, 63, 127, 255
+letters_on: .byte 0, 1, 3, 7, 15, 31, 63, 127, 255, 255, 255, 255     ; up to (OMEN-8-OMEN_BACK) / LETTER_EACH
 
 ; Player number `page` of the best: place, score and name at the top of the screen
 show_best:
-        ldx #27
-:       lda text_best,x
-        sta text_buf,x
-        dex
-        bpl :-
+        lda page
+        cmp #BEST
+        bcs show_music
+        ldy #27
+        jsr copy_text
         lda page
         asl
         adc page
@@ -331,12 +378,31 @@ show_best:
         ldx page
         inx
         stx ball_no
-        cpx #BEST
-        bcc :+
-        ldx #0
-:       stx page
+        stx page
         lda #1
         sta score_due
+        bne show_text
+; The text that ends at text_best + Y -> text_buf
+copy_text:
+        ldx #27
+:       lda text_best,y
+        sta text_buf,x
+        dey
+        dex
+        bpl :-
+        rts
+        .assert text_name-text_best+27 < 256, error
+; After them: is there music, and how to switch it
+show_music:
+        ldy #text_music-text_best+27
+        jsr copy_text
+        lda quiet
+        beq :+
+        lda #LETTER+'F'-'A'     ; ON -> OFF
+        sta text_buf+24
+        sta text_buf+25
+:       lda #0
+        sta page
 ; text_buf -> the screen, soon
 show_text:
         lda #<text_buf
@@ -374,6 +440,8 @@ last_ball:
         sta state
         rts
 @more:  sty best_at
+        lda #FX_KNOCKER
+        jsr fx
         lda #NAME
         sta state
         lda #0
@@ -384,11 +452,8 @@ last_ball:
         sta name_hold
 ; Name, with the letter that is being chosen blinking
 show_name:
-        ldx #27
-:       lda text_name,x
-        sta text_buf,x
-        dex
-        bpl :-
+        ldy #text_name-text_best+27
+        jsr copy_text
         ldx #2
 :       lda name,x
         clc
@@ -492,25 +557,14 @@ load_logo:
         beq @word
         bcs @ball
 :
-.repeat 4, K
-        lda logo + K*224,x
-        sta FLIPPERS + K*224,x
-        sta FLIPPERS + $4000 + K*224,x
-        sta FLIPPERS + $8000 + K*224,x
+.assert CREDIT = FLIPPERS + 14*64, error, "the logo's shapes and who made it are one piece"
+.repeat 5, K
+        lda logo + K*256,x
+        sta FLIPPERS + K*256,x
+        sta FLIPPERS + $4000 + K*256,x
+        sta FLIPPERS + $8000 + K*256,x
 .endrepeat
         inx
-        cpx #224
-        bne :-
-        ldx #0
-:
-.repeat 2, K                    ; and who made it
-        lda credit + K*192,x
-        sta CREDIT + K*192,x
-        sta CREDIT + $4000 + K*192,x
-        sta CREDIT + $8000 + K*192,x
-.endrepeat
-        inx
-        cpx #192
         bne :-
         beq @loaded
 @ball:
@@ -562,7 +616,10 @@ show_lamps:
         ora fury+1
         beq @each
 @chase: lda frames              ; all of them, one after the other
-        lsr
+        ldx glow
+        beq :+
+        lsr                     ; (with several balls half as often, as lamps_each says)
+:       lsr
         lsr
         lsr
         and #3
@@ -797,7 +854,17 @@ enter:  lda by+1
         lda vy+1
         bmi @in
 @no:    rts
-@in:    inc rail
+@in:    lda rail                ; (of several balls one is there already: back)
+        beq :+
+        sec
+        lda #0
+        sbc vy
+        sta vy
+        lda #0
+        sbc vy+1
+        sta vy+1
+        rts
+:       inc rail
         sec                     ; its speed, in points of the bridge
         lda #0
         sbc vy
@@ -856,7 +923,11 @@ enter:  lda by+1
         ldx #60
         jsr say
 @more:  lda #$10
-        jmp add_hundreds
+        jsr add_hundreds
+        lda multi               ; several balls: no time for that now
+        beq :+
+        jmp spit
+:       rts
 
 ; The camera glides after the ball, and looks a little ahead of it
 camera: lda state               ; to Jotun's face

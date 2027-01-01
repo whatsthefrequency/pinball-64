@@ -5,21 +5,21 @@
 import os, pathlib, subprocess, sys
 import config
 
-CLIPS = {"title": (0, 60, 460), "launch": (2, 4, 360), "bridge": (7, 800, 990), "ragnarok": (8, 2, 250), "multiball": (9, 348, 708)}      # the robot's seed, first and last frame
+CLIPS = {"title": (0, 60, 460), "launch": (2, 4, 360), "bridge": (7, 800, 990), "ragnarok": (8, 2, 336), "multiball": (9, 436, 796)}      # the robot's seed, first and last frame
 
 FURY = ("ragnarok", "multiball")                  # these begin when Ragnarok does
 
 
-def fury(g, held):
+def fury(g, held, robot):
     """Launches the ball, and when it is well out on the table everything is done"""
-    while not (g["gate"] and 90 < g.word("by") / 256 < 170 and not g["rail"]): g.frame(live.robot(g, held))
-    [g.poke(*p) for p in (("goals", 15), ("level", 4), ("fury", 0, 4), ("omen", 125))]
+    while not (g["gate"] and 90 < g.word("by") / 256 < 170 and not g["rail"]): g.frame(robot(g, held))
+    g.done(4)
 
 
 def record(name, seed, first, last):
     """A picture of every second frame, 25 a second, as the game draws them"""
-    os.environ.update(LIVE=f"gif_{name}", SEED=str(seed)); global live; import live
-    live.random.seed(seed); g = live.Live(); held = [0, 0]; robot = name != "title"; robot and g.start(); name in FURY and fury(g, held); [f.unlink() for f in live.OUT.glob("0*.png")]
+    os.environ.update(LIVE=f"gif_{name}", SEED=str(seed)); import live
+    live.random.seed(seed); g = live.Live(); held = [0, 0]; robot = name != "title"; robot and g.start(); name in FURY and fury(g, held, live.robot); [f.unlink() for f in live.OUT.glob("0*.png")]
     try:
         for n in range(1, last + 1):
             g.frame(live.robot(g, held) if robot else 0)

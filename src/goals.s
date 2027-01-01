@@ -4,8 +4,6 @@
 
 THREE    = 3                    ; so many times over the bridge, or on the hammer
 SAVED    = 200                  ; a ball that is lost so soon is given back; 25 a second
-FURY     = 1062                 ; Ragnarok, 25 a second
-OMEN     = 125                  ; it begins with its name across the table, 50 a second. The game stands still
 
 .segment "BSS"
 lamp_col:   .res LAMPS          ; colour of each lamp now
@@ -89,8 +87,9 @@ goals_frame:
         dec said
         bne @lamps
         jsr next_hint
-@lamps: lda frames
-        and #7
+@lamps: ldx glow                ; with several balls only as often as they blink
+        lda frames
+        and lamps_each,x
         cmp #1
         bne :+
         sta lamps_due           ; (A = 1)
@@ -115,10 +114,9 @@ goals_frame:
         bcs @later
 :       lda #0
         sta lamps_due
-        lda #TITLES/2
-        sta $de00
         jmp show_lamps
 @later: rts
+lamps_each: .byte 7, 15
 
 next_hint:
         lda state               ; the game is over
@@ -150,7 +148,7 @@ next_hint:
         jmp say
 
 ; ---------------------------------------------------------------------------
-bit_of:    .byte 1, 2, 4, 8, 16, 32
+bit_of:    .byte 1, 2, 4, 8, 16, 32, 64, 128
 
 ; ---------------------------------------------------------------------------
 ; Something is done: bit X of the shield, message A
@@ -175,8 +173,6 @@ done:   pha
         sta fury+1
         lda #OMEN
         sta omen
-        lda #FX_ROAR
-        jsr fx
         lda #M_RAGNAROK
 :       ldx #75
 ; Message A for X / 25 seconds
@@ -208,10 +204,8 @@ show_message:
 
 ; Rune stone X was hit
 stone_hit:
-        stx p2
         lda #FX_STONE
         jsr fx
-        ldx p2
         lda runes
         and bit_of,x
         bne @old
@@ -310,7 +304,9 @@ ride:   jsr physics_flippers
         bpl @there
         cmp #$c0                ; back out at the bottom, or beyond the end?
         bcs @back
-@end:   lda #0
+@end:   lda #FX_LANDS
+        jsr fx
+        lda #0
         sta rail
         sta vx
         sta vx+1

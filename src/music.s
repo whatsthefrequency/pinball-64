@@ -1,6 +1,6 @@
 ; ---------------------------------------------------------------------------
 ; Music. tools/music.py has worked out what the sound chip gets in each frame, 16 bytes; here they are only copied, so it costs
-; the same few cycles all the time. Voice 1 is the bass, and the flippers' knock. Voice 2 the melody. Voice 3 chords and drums, and the effects.
+; the same few cycles all the time. Voice 1 is the bass, and the flippers. Voice 2 the melody. Voice 3 chords and drums, and the effects.
 
 .segment "ZEROPAGE"
 mus_ptr:   .res 2               ; the page being played
@@ -20,9 +20,7 @@ mus_bar:   .res 1               ; in the list of all tunes' bars
         lda (mus_ptr),y
         sta $d401+V
         iny
-        lda (mus_ptr),y
-        sta $d405+V
-        iny
+        iny                     ; (attack and decay: always 0)
         lda (mus_ptr),y
         sta $d406+V
         iny
@@ -31,19 +29,27 @@ mus_bar:   .res 1               ; in the list of all tunes' bars
         iny
 .endmacro
 
-music_init:
-        lda #NONE
-        sta song
-        lda #8                  ; the chords are square waves
-        sta $d400+17
-        rts
-
 music_frame:
-        ldx #SONG_SAGA          ; which one should it be?
+        lda quiet
+        beq :+
+        rts
+:       lda frames              ; which one should it be? Every fourth frame, or when there is none
+        and #3
+        beq :+
+        ldx song
+        bpl @play
+:       lda level               ; faster, when two things are done
+        lsr
+        tax
+        .assert SONG_KING = 0 .and SONG_KING_2 = 1 .and SONG_RAGNAROK_2 = SONG_RAGNAROK+1, error
         lda fury
         ora fury+1
         beq :+
         ldx #SONG_RAGNAROK
+        lda fury+1
+        cmp #2                  ; and faster still: about 20 seconds are left
+        bcs :+
+        inx
 :       lda state
         cmp #OVER
         beq @over
@@ -61,7 +67,7 @@ music_frame:
 @play:  lda mus_bank
         sta $de00
         ldy mus_at
-        lda clack
+        lda v_what              ; (an effect has it)
         bne @no_1
         MUS_VOICE 0
         jmp @v2
@@ -69,7 +75,7 @@ music_frame:
         ora #5
         tay
 @v2:    MUS_VOICE 7
-        lda fx_no
+        lda v_what+14
         bne @no_3
         MUS_VOICE 14
         jmp @width
@@ -127,3 +133,4 @@ mus_map:
         ora #$20
 :       sta mus_ptr+1
 mus_out: rts
+.include "songs.inc"

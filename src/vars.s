@@ -15,7 +15,7 @@ d018:      .res 4               ; per band
 src_base:  .res 1               ; where the drawing code reads and writes now
 dst_base:  .res 1
 
-; The ball. Places: 256 = one unit. Speeds: 4096 = one unit a step, 4 steps in a frame
+; The ball. Places: 256 = one unit. Speeds: 4096 = one unit a step, 4 steps in a frame (or 2 twice as long, see stride)
 bx:        .res 2
 by:        .res 2
 vx:        .res 2
@@ -78,7 +78,7 @@ started:   .res 1
 ball_on:   .res 1               ; the ball's bits of $d015 and $d010
 ball_hi:   .res 1
 flip_hi:   .res 2               ; bits of $d010 of the upper and the lower flippers
-low_on:    .res 1               ; 1 = the lower ones can be seen: the sprites are used again further down
+low_on:    .res 1               ; 1 = the lower ones can be seen: the sprites are used again further down. $80 = the title, and its credit in the border
 shape:     .res 1               ; wanted: number of the picture's third, and position
 shown:     .res 1
 ptr:       .res 2
@@ -93,3 +93,5 @@ fire_new:  .res 1               ; ... and which of them were pressed just now
 sx:        .res 2
 size:      .res 1
 drop:      .res 1
+glow:      .res 1               ; 1 = several balls, and they are drawn that way (multi.s)
+stride:    .res 1               ; 1 = two long steps in a frame instead of four

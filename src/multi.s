@@ -10,14 +10,13 @@ MORE  = 2                       ; so many
 
 .segment "LOW"
 multi:    .res 1                ; 1 = there are more balls, or will be
-glow:     .res 1                ; 1 = they are drawn that way
 queue:    .res 1                ; so many are still in the giant
 spit_in:  .res 1                ; frames until the next
 ex:       .res 1                ; the one whose turn it is
 ex_on:    .res EXTRA
 ex_lying: .res EXTRA
 ex_gate:  .res EXTRA            ; the gate of the lane is closed behind each ball by itself
-ex_ball:  .res EXTRA*8          ; as from bx to vy
+ex_ball:  .res EXTRA*8          ; as from bx to vy, byte by byte: the first one of each ball, the second one of each, ...
 flip_was: .res 5                ; the flippers at the beginning of the frame
 main_lost: .res 1
 rail_was: .res 1
@@ -27,23 +26,20 @@ see_x:    .res 1
 see_y:    .res 1
 see_v:    .res 2
 see_rail: .res 1
-early:    .res 1                ; 1 = the flippers have been placed for a new picture already
-stride:   .res 1                ; 1 = two long steps instead of four
 in_front: .res 1
 hidden:   .res 1                ; the ball that is being placed is behind something
 shape_at: .res 1
+low_end:
+.assert vy+2-bx = 8, error, "the ball is not in one piece"
+.assert going+2-tick = 5, error, "the flippers are not in one piece"
 .segment "TITLE"
 
 before: lda multi
-        beq :++
-        ldx #4
-:       lda pose-1,x            ; tick, pose, going
-        sta flip_was,x
-        dex
-        bpl :-
-:       lda rail
-        bne :+
-        jmp nudge
+        beq :+
+.repeat 5, K                    ; tick, pose, going
+        lda tick+K
+        sta flip_was+K
+.endrepeat
 :       rts
 
 after:  jsr unstick
@@ -55,15 +51,6 @@ after:  jsr unstick
         sta fresh
         lda #SAVED
         sta save
-.ifdef EARLY                    ; only for trying it: Ragnarok with every ball
-        lda #14
-        sta goals
-        lda #3
-        sta level
-        ldx #0
-        lda #M_RUNES
-        jsr done
-.endif
 :       jmp enter
 
 ; The ball in the zero page <-> number `ex`
@@ -76,17 +63,11 @@ swap:   ldx ex
         ldy ex_gate,x
         sta ex_gate,x
         sty gate
-        txa
-        asl
-        asl
-        asl
-        tax
 .repeat 8, K                    ; (quick: it happens four times a frame)
-        ldy bx+K
-        lda ex_ball+K,x
-        sta bx+K
-        tya
-        sta ex_ball+K,x
+        ldy ex_ball+K*EXTRA,x
+        lda bx+K
+        sta ex_ball+K*EXTRA,x
+        sty bx+K
 .endrepeat
         rts
 
@@ -100,6 +81,7 @@ no_more:                        ; the last one is an ordinary ball again
 no_glow:
         lda #0
         sta glow
+own_colours:
         ldx #7
 :       lda sprite_colour,x
         sta $d027,x
@@ -110,11 +92,7 @@ no_glow:
 more_balls:
         lda tilted
         bne no_more
-        lda state
-        cmp #EATEN
-        bne :+
-        jsr spit                ; no time for that now
-:       lda lost
+        lda lost
         sta main_lost
         lda #0
         sta lost
@@ -124,11 +102,10 @@ more_balls:
         bne :+
         jmp @next
 :       jsr swap
-        ldx #4
-:       lda flip_was,x
-        sta pose-1,x
-        dex
-        bpl :-
+.repeat 5, K
+        lda flip_was+K
+        sta tick+K
+.endrepeat
         jsr far_physics
         jsr collide
         jsr unstick
@@ -136,32 +113,8 @@ more_balls:
         bne @gone
         lda rail
         sta rail_was
-        beq @free
-        lda vy+1                ; somebody is on the bridge already
-        bpl @free
-        lda by+1
-        cmp #IN_Y
-        bcs @free
-        cmp #IN_Y-22
-        bcc @free
-        lda bx+1
-        cmp #IN_LEFT
-        bcc @free
-        cmp #IN_RIGHT
-        bcs @free
-        sec
-        lda #0
-        sbc vy
-        sta vy
-        lda #0
-        sbc vy+1
-        sta vy+1
-@free:  jsr enter
-        lda state
-        cmp #EATEN
-        bne :+
-        jsr spit
-:       lda rail
+        jsr enter
+        lda rail
         cmp rail_was
         beq @back
         lda main_lost           ; it is on the bridge now. The other one is number `ex` from here on
@@ -206,15 +159,10 @@ more_balls:
         ldx #EXTRA-1
 @lane:  lda ex_on,x
         beq :+
-        txa
-        asl
-        asl
-        asl
-        tay
-        lda ex_ball+1,y
+        lda ex_ball+1*EXTRA,x
         cmp #115
         bcc :+
-        lda ex_ball+3,y
+        lda ex_ball+3*EXTRA,x
         cmp #228
         bcc :+
         stx ex
@@ -271,14 +219,12 @@ collide:
         beq @look
 :       lda ex_on,x
         beq @next
-@look:  txa
-        asl
-        asl
-        asl
+@look:  stx p2
+        txa
         tay
         sec                     ; to the right or left of it?
         lda bx+1
-        sbc ex_ball+1,y
+        sbc ex_ball+1*EXTRA,x
         sta nxs
         bcs :+
         eor #$ff
@@ -288,7 +234,7 @@ collide:
         bcs @next
         sec
         lda by+1
-        sbc ex_ball+3,y
+        sbc ex_ball+3*EXTRA,x
         sta nys
         bcs :+
         eor #$ff
@@ -303,35 +249,34 @@ collide:
         lda nya                 ; along y, or x?
         cmp nxa
         bcc :+
+.repeat 2*EXTRA
         iny
-        iny
+.endrepeat
         lda nys
         sta nxs
-        stx p2
         ldx #vy-vx
         bne :++
-:       stx p2
-        ldx #0
+:       ldx #0
 :       sec                     ; do they get nearer?
         lda vx,x
-        sbc ex_ball+4,y
+        sbc ex_ball+4*EXTRA,y
         lda vx+1,x
-        sbc ex_ball+5,y
+        sbc ex_ball+5*EXTRA,y
         eor nxs
         bpl @past
         lda vx,x
         pha
-        lda ex_ball+4,y
+        lda ex_ball+4*EXTRA,y
         sta vx,x
         pla
-        sta ex_ball+4,y
+        sta ex_ball+4*EXTRA,y
         lda vx+1,x
         pha
-        lda ex_ball+5,y
+        lda ex_ball+5*EXTRA,y
         sta vx+1,x
         pla
-        sta ex_ball+5,y
-        lda #FX_TAP
+        sta ex_ball+5*EXTRA,y
+        lda #FX_CLINK
         jsr fx
 @past:  ldx p2
 @next:  inx
@@ -371,19 +316,10 @@ place_all:
 @each:  stx ex
         lda ex_on,x
         beq @next
-        txa
-        asl
-        asl
-        asl
-        tay
-        lda ex_ball,y
-        sta bx
-        lda ex_ball+1,y
-        sta bx+1
-        lda ex_ball+2,y
-        sta by
-        lda ex_ball+3,y
-        sta by+1
+.repeat 4, K
+        lda ex_ball+K*EXTRA,x
+        sta bx+K
+.endrepeat
         jsr in_view
         bcs @next
         lda ex_on
@@ -449,21 +385,7 @@ in_view:
         ldx #0
         lda rail
         bne @seen
-        ldy #BEHINDS-1          ; behind something high?
-@high:  lda by+1
-        cmp behind_y0,y
-        bcc :+
-        cmp behind_y1,y
-        bcs :+
-        lda bx+1
-        cmp behind_x0,y
-        bcc :+
-        cmp behind_x1,y
-        bcs :+
-        inx
-        bne @seen
-:       dey
-        bpl @high
+        jsr behind
 @seen:  stx hidden
         clc
 @no:    rts
@@ -478,17 +400,17 @@ put:    sta $d027,x
         sta $d000,y
         lda push
         sta $d001,y
-        lda bit_x,x
+        lda bit_of,x
         ora ball_on
         sta ball_on
         lda sx+1
         beq :+
-        lda bit_x,x
+        lda bit_of,x
         ora ball_hi
         sta ball_hi
 :       lda hidden
         beq :+
-        lda bit_x,x
+        lda bit_of,x
         ora in_front
         sta in_front
 :       clc
@@ -496,7 +418,6 @@ put:    sta $d027,x
         adc p2
         ALL_SCREENS $43f8, x
         rts
-bit_x:  .byte 1, 2, 4, 0, 0, 0, 0, 128
 
 ; What the camera follows: of several balls the lowest that is not on the bridge. It stays with one until another is a good deal lower
 STAYS = 20
@@ -524,11 +445,8 @@ look_at:
         ldx #1
 @each:  lda ex_on-1,x
         beq @next
-        lda ex_ball+3
-        cpx #1
-        beq :+
-        lda ex_ball+3+8
-:       jsr @stays
+        lda ex_ball+3*EXTRA-1,x
+        jsr @stays
         cmp p0
         bcc @next
         sta p0
@@ -540,18 +458,13 @@ look_at:
         sty follow
         dey
         bmi @out
-        tya
-        asl
-        asl
-        asl
-        tay
-        lda ex_ball+1,y
+        lda ex_ball+1*EXTRA,y
         sta see_x
-        lda ex_ball+3,y
+        lda ex_ball+3*EXTRA,y
         sta see_y
-        lda ex_ball+6,y
+        lda ex_ball+6*EXTRA,y
         sta see_v
-        lda ex_ball+7,y
+        lda ex_ball+7*EXTRA,y
         sta see_v+1
         lda #0
         sta see_rail

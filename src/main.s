@@ -22,6 +22,10 @@ LINE_CYCLES = 63 + 2 * NTSC
 .include "data.inc"
 
 LINE_FLIP  = 251
+LINE_CREDIT = LINE_FLIP-3       ; on the title: who made it, in the border
+LINE_LOW   = 145                ; between the upper and the lower flippers
+OWED_REST  = 1
+OWED_ALL   = 2
 FLIPPERS   = $4800              ; 12 slots of 2 sprites: 3 for each flipper. One is on screen, one may be being loaded, one is free
 FLIP_SHAPE = (FLIPPERS - $4000) / 64
 BALL_SHAPE = $38
@@ -169,12 +173,11 @@ init:   sei
         dex
         bpl :-
         jsr physics_init
-        jsr sound_init
-        jsr music_init
         jsr game_init
         lda #TITLES/2
         sta $de00
         jsr title_boot
+        jsr sound_init
         lda #<irq_flip
         sta $0314
         lda #>irq_flip

@@ -3,7 +3,7 @@ import random
 import pytest
 from machine import *
 
-L = labels(); MORE = 2
+L = labels(); MORE = config.EXTRA
 
 
 def ragnarok(at=(60, 130), v=(0, -1500)):
@@ -18,7 +18,7 @@ def ragnarok(at=(60, 130), v=(0, -1500)):
 
 
 def step(g, joy=0):
-    if g["logo_due"]: g.bank = mkcrt.TITLES // 2; g.call("load_logo")
+    if g["logo_due"]: g.titles("load_logo")
     return g.frame(joy)
 
 
@@ -27,15 +27,14 @@ def main(g, at, v=(0, 0)):
 
 
 def other(g, k, at, v=(0, 0)):
-    for n, value in enumerate((*[int(a * 256) for a in at], *v)): value &= 0xFFFF; g.m[L["ex_ball"] + 8 * k + 2 * n], g.m[L["ex_ball"] + 8 * k + 2 * n + 1] = value & 255, value >> 8
+    for n, value in enumerate((*[int(a * 256) for a in at], *v)): value &= 0xFFFF; g.m[(a := L["ex_ball"] + k + 2 * MORE * n)], g.m[a + MORE] = value & 255, value >> 8
 
 
 def one(g, k, n):
-    a = L["ex_ball"] + 8 * k + 2 * n; v = g.m[a] | g.m[a + 1] << 8; return v - 65536 * (v > 32767)
+    a = L["ex_ball"] + k + 2 * MORE * n; v = g.m[a] | g.m[a + MORE] << 8; return v - 65536 * (v > 32767)
 
 
-def others(g): return [k for k in range(MORE) if g.m[L["ex_on"] + k]]
-def speed(g, n): v = g.word(n); return v - 65536 * (v > 32767)
+def others(g): return [*config.more_balls(g.m, L)]
 
 
 def test_ragnarok_brings_two_more_and_all_are_seen():
@@ -56,8 +55,8 @@ def test_the_turn_is_only_over_with_the_last_ball():
 
 def test_two_balls_hit_each_other():
     g = ragnarok(); main(g, (50, 190), (1000, 0)); other(g, 0, (56, 190), (-800, 0)); other(g, 1, (30, 150)); step(g)
-    assert speed(g, "vx") < -600 and one(g, 0, 2) > 800
-    a = speed(g, "vx"); step(g); assert speed(g, "vx") <= a + 20                                       # and not again on their way apart
+    assert g.signed("vx") < -600 and one(g, 0, 2) > 800
+    a = g.signed("vx"); step(g); assert g.signed("vx") <= a + 20                                       # and not again on their way apart
 
 
 def test_the_giant_spits_it_out_at_once():
@@ -99,11 +98,20 @@ def test_ragnaroks_with_a_robot(seed):
     rnd = random.Random(seed); most = 0
     for _ in range(2):
         g = ragnarok((rnd.uniform(20, 90), 130), (rnd.randint(-900, 900), -1500)); held = [0, 0]
-        for f in range(3000):
-            balls = [(g.word("bx") / 256, g.word("by") / 256)] + [(one(g, k, 0) % 65536 / 256, one(g, k, 1) % 65536 / 256) for k in others(g)]; assert all(-2 < x < 134 and 0 <= y < 256 for x, y in balls), (f, balls)
-            near = [(x, y) for x, y in balls if 208 < y < 236 or config.near_upper(x, y)]
-            for i in (0, 1): held[i] = max(0, held[i] - 1) or (12 if any((x < 58) == (i == 0) for x, y in near) and rnd.random() < .2 else 0)
+        for f in range(8000):                     # (a good one can last some minutes)
+            balls = [(g.word("bx") / 256, g.word("by") / 256)] + [*config.more_balls(g.m, L).values()]; assert all(-2 < x < 134 and 0 <= y < 256 for x, y in balls), (f, balls)
+            for i in (0, 1): held[i] = max(0, held[i] - 1) or (12 if config.flip_now(balls, i) and rnd.random() < .2 else 0)
             most = max(most, step(g, 4 * (held[0] > 0) + 8 * (held[1] > 0)))
             if g["state"] == 1: break
         assert g["state"] == 1 and not g["glow"] and not g["multi"], "never over"
     print("most cycles", most)
+
+
+@pytest.mark.parametrize("balls", (0, 1))
+def test_the_running_light_goes_through_all_the_lamps(balls):
+    """Every lamp goes dark in its turn in Ragnarok, also when several balls are out and the lamps are painted half as often"""
+    g = Game(); g.word("fury", 900); dark = set()
+    for n in range(0, 256):
+        if n & g.m[labels()["lamps_each"] + balls] != 1: continue
+        g["glow"] = balls; g["frames"] = n; g["lamp_dirty"] = 0; g.titles("show_lamps"); a = labels()["lamp_new"]; dark |= {k for k in range(len(config.LAMPS)) if g.m[a + k] == g.rd(labels()["lamp_off"] + k)}
+    assert dark == set(range(len(config.LAMPS)))

@@ -550,7 +550,7 @@ touch:  lda face
 @in:
         ldx kind                ; for the sounds and the score
         lda hit
-        ora bits,x
+        ora bit_of,x
         sta hit
         lda speed+1
         cmp hard
@@ -677,4 +677,3 @@ faster: tay
         sta vx+1,x
         rts
 
-bits:   .byte 1, 2, 4, 8, 16

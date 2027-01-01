@@ -97,7 +97,7 @@ irq_3:  EDGE 3, next_flip
 
 .assert >* = >irq_1, error, "band edge code crosses a page"
 
-next_2: ldx #145
+next_2: ldx #LINE_LOW
         lda #<irq_2
         ldy #>irq_2
         bne next
@@ -114,7 +114,7 @@ next_3: lda low_on              ; between the upper and the lower flippers: the 
 next_flip:
         bit low_on
         bpl :+
-        ldx #LINE_FLIP-3
+        ldx #LINE_CREDIT
         lda #<irq_credit
         ldy #>irq_credit
         bne next
@@ -275,7 +275,7 @@ shade_2:  .byte SHADE_LIST_2
 
 .segment "BSS"
 worst:    .res 1
-owed:     .res 1                ; 1 = the main program has to do the rest of the frame: game_rest
+owed:     .res 1                ; what the main program has to do of the frame: 0 nothing, OWED_REST game_rest, OWED_ALL all from game_go on
 skipped:  .res 1                ; for testing: frames left out
 busy:     .res 1
 .if NTSC

@@ -132,6 +132,13 @@ def groups(name):
     return best[places][1]
 
 
+def flip_now(balls, i):
+    """Is one of these balls, (x, y), where a player would press flipper i?"""
+    return any((208 < y < 236 or near_upper(x, y)) and (x < MIDDLE) == (i == 0) for x, y in balls)
+EXTRA = 2                                         # balls besides the one in the zero page, as in multi.s
+def more_balls(m, L):
+    """Ragnarok's other balls that are out, in the C64's memory m with the labels L -> {number: (x, y), in units}"""
+    byte = lambda k, n: m[L["ex_ball"] + EXTRA * n + k]; return {k: tuple(byte(k, n) / 256 + byte(k, n + 1) for n in (0, 2)) for k in range(EXTRA) if m[L["ex_on"] + k]}
 def near_upper(x, y): f = HANGING if x < MIDDLE else UPPER; return f.pivot[1] - 6 < y < f.pivot[1] + 15 and not 27 < x < 86          # time to flip
 
 
@@ -159,9 +166,14 @@ SOFT_PULL = 6                                     # the plunger, pulled so many 
 LETTER = 196                                      # in the first band, the letters and digits start at this character
 LAMP_CELLS = 56                                   # a picture has room for so many characters with lamps
 # Next to the score: two lines of 14 letters. The first four say what is still to be done, in the order of the shield's lamps
+# Ragnarok begins with its name across the table, 50 frames a second: nothing for 8 frames, its eight letters, a rest, he roars, and the game goes on
+LETTER_EACH = 16                                  # frames from one letter to the next
+ROAR_AT = 50                                      # so long before the end he roars
+OMEN = 8 + 8 * LETTER_EACH + 26 + ROAR_AT; assert OMEN < 256
+FURY = 1000 + OMEN // 2                           # then it lasts 40 seconds: this runs from the beginning of the name, 25 a second
 MESSAGES = dict(HINT="HIT THE SIX/RUNE STONES", HINT_BRIDGE="SHOOT THE/RAINBOW BRIDGE", HINT_HAMMER="STRIKE THORS/HAMMER", HINT_GIANT="FEED THE GIANT/THE BALL",
                 RUNES="ALL RUNES LIT!", CROSSED="BRIDGE CROSSED", BRIDGE="THE BRIDGE/IS YOURS!", THUNDER="THUNDER!", HAMMER="THE HAMMER/IS YOURS!", EATEN="SWALLOWED!", RAGNAROK="RAGNAROK!/FIVE TIMES ALL",
-                SAVED="BALL SAVED/SHOOT AGAIN", TILT="T I L T/JOTUN IS AWAKE", OVER="GAME OVER/FIRE OR SPACE", START="HOLD TO LAUNCH/FIRE OR SPACE", GROWL="JOTUN GROWLS/STOP NUDGING")
+                SAVED="BALL SAVED/SHOOT AGAIN", TILT="T I L T/JOTUN IS AWAKE", OVER="GAME OVER/FIRE OR SPACE", START="HOLD TO LAUNCH/FIRE OR SPACE", GROWL="JOTUN GROWLS/STOP NUDGING", MUSIC_ON="MUSIC ON", MUSIC_OFF="MUSIC OFF")
 
 PARTS = (0, 20, 42, 64)                           # the pictures from each of these places along have characters of their own: in three banks of the VIC. In the first the lower flippers can be seen
 part = lambda i: sum(i >= p for p in PARTS[1:-1])

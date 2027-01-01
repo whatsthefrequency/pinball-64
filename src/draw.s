@@ -232,7 +232,7 @@ rest_now:                       ; what the interrupt left to the main program
         lda owed
         ldx #0
         stx owed
-        cmp #2
+        cmp #OWED_ALL
         beq @all
         jsr game_rest
         jmp :+
