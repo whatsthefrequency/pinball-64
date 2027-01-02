@@ -22,9 +22,9 @@ def record(name, seed, first, last):
     live.random.seed(seed); g = live.Live(); held = [0, 0]; robot = name != "title"; robot and g.start(); name in FURY and fury(g, held, live.robot); [f.unlink() for f in live.OUT.glob("0*.png")]
     try:
         for n in range(1, last + 1):
-            g.frame(live.robot(g, held) if robot else 0)
-            if n < first or n % 2: continue
-            g.picture(f"{n:05d}")
+            joy = live.robot(g, held) if robot else 0
+            if n < first or n % 2: g.frame(joy)
+            else: g.whole_picture(f"{n:05d}", joy)
     finally: g.close()
     out = config.ROOT / f"docs/{name}.gif"; high = 200 if robot else 228                          # the title has a line in the border below
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "25", "-pattern_type", "glob", "-i", live.OUT / "0*.png",

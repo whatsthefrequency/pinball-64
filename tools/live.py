@@ -13,7 +13,7 @@ import config
 from c64color import PALETTE_RGB
 from encode import decode_index
 import mkcrt
-from monitor import Monitor
+from monitor import Monitor, STOPPED
 
 OUT = config.BUILD / os.environ.get("LIVE", "live"); KEYS = {"U": 1, "D": 2, "L": 4, "R": 8, "F": 16, ".": 0}
 LABELS = {n: int(a, 16) for a, n in re.findall(r"^al (\w+) \.(\w+)$", (config.CART / "main.lbl").read_text(), re.M)}
@@ -44,6 +44,12 @@ class Live:
         """From the title screen into the game"""
         while self["state"] == TITLE: self.frame(16 * (self["logo_on"] and self["frames"] >> 2 & 1))
         for _ in range(12): self.frame(0)
+    def in_picture(self):
+        """Stopped while the beam draws the picture (the colours came before the game): a screenshot would be half this frame, half the last"""
+        self.read(0xD010, 0xD01F); return 60 < (self.m[0xD012] | (self.m[0xD011] & 128) << 1) < 251
+    def whole_picture(self, name, joy):
+        """Like frame, but on the way the picture is taken at line 251, where the beam has just drawn all of it"""
+        self.mon.cmd(f"r a = ${0x7F ^ joy:02x}"); self.mon.cmd(f"until ${LABELS['irq_flip']:04x}", STOPPED); self.picture(name); self.next()
     def poke(self, name, *values): self.mon.cmd(f"> ${LABELS[name]:04x} " + " ".join(f"{b:02x}" for b in values))
     def done(self, n):
         """So many things are done already; with all four Ragnarok begins"""
@@ -104,7 +110,7 @@ def main(script, *rest):
     if "GOALS" in os.environ: g.done(int(os.environ["GOALS"]))
     if script in ("robot", "title"): todo = [0 if title else None] * int(rest[0]); rest = rest[1:]
     else: todo = [sum(KEYS[k] for k in keys) for keys, count in re.findall(r"([A-Z.]+)(\d+)", script) for _ in range(int(count))]
-    every = int(rest[0]) if rest else 9; before = None
+    every = int(rest[0]) if rest else 9; before = None; late = False; poses = (0, 0)
     try:
         lamps = []; shades = []
         for n, joy in enumerate(todo, 1):
@@ -112,11 +118,14 @@ def main(script, *rest):
             since += 1; shades = shades[-2:] + [config.shade(g["level"], g["frames"])]; lamps = lamps[-7:] + [tuple(g.m[LABELS["lamp_col"]:LABELS["lamp_col"] + len(config.LAMPS)])]
             if v != before: gaps[since] = gaps.get(since, 0) + 1; since = 0; before = v
             log.append((*v, *spot, g["pose"], g["lost"], g.word("cam_i")))
-            if n % every or n < 8 or v[0] == 255: continue
+            late, was_late = g.in_picture(), late; poses, old = (g["pose"], g.m[LABELS["pose"] + 1]), poses
+            if n % every or n < 8 or v[0] == 255 or late: continue
             burning = (g["tilted"] or g["state"] == 2) and v == (config.ALONG - 1, 3); eyes = mkcrt.eyes() if burning else []
             if (g["state"] == TITLE) != title or len(set(shades)) > 1: continue        # (they are changing)
             seen_shades[shades[0]] = seen_shades.get(shades[0], 0) + 1
             im = g.picture(f"{n:05d}"); im = im[-221:-37] if len(im) == 272 else im[-208:-24]; im = im[:, 32:352]; big = g["omen"] >= 25 or g["logo_on"]; want = expected(*v, None if title or big else (g["pose"], g.m[LABELS["pose"] + 1]), g["jolt"], lamps[-1]); want[want == FLOOR], want[want == LIGHT] = shades[0]; ok = ~changing(v[0] * config.ASIDE + v[1], lamps, lamps[-1]); codes = im.astype(int) @ (65536, 256, 1)
+            behind = any(g.m[LABELS["last_pose"] + k] != shown_of[poses[k % 2]] for k in range(4 if v[0] < config.pairs()[1][2] else 2))
+            if (was_late or behind) and not (title or big): ok &= expected(*v, old, g["jolt"], lamps[-1]) == expected(*v, poses, g["jolt"], lamps[-1])       # the flippers are drawn one frame later then
             if title: ok[28:76, 14:306] = ok[92:120, 60:260] = False    # its name
             if big and not title: ok[33:79, 34:286] = False                   # the name of Ragnarok
             for k in eyes: ok[k // 40 * 8:k // 40 * 8 + 8, k % 40 * 8:k % 40 * 8 + 16] = False

@@ -17,7 +17,14 @@ and Ragnarok begins.
 
 <sub>Recorded from the cartridge in VICE, played by the test robot.</sub>
 
-## What's new in 1.4
+**Seen on YouTube:** Martin Piper plays it and [takes it apart in a debugger](https://www.youtube.com/watch?v=8XVwqIP_jKk): banks, character sets, sprites and copy loops. "Nice game."
+
+## What's new in 1.4.1
+
+**Fixed**
+- The picture no longer breaks up for a moment when both flippers are pressed again and again while the camera moves fast. On NTSC a flipper can still flicker now and then. Thanks to Martin Piper, who found it in his [video](https://youtu.be/8XVwqIP_jKk?t=597)!
+
+## What was new in 1.4
 
 **New**
 - By request: you can turn the music off! Press M at any time, or push the joystick up on the title screen
@@ -105,7 +112,7 @@ that they share, and the C64 draws a new one up to 25 times a second.
 | Picture | 920 character codes and 920 colours, straight from cartridge ROM |
 | Tearing | the hidden screen is flipped in the border; colour RAM is rewritten just behind the beam |
 | Flippers, ball | sprites, rendered as the camera sees them. The four flippers share four sprites |
-| Controls | read 50 times a second in the interrupt. A flipper moves in the same frame, also while a picture is being drawn |
+| Controls | read 50 times a second in the interrupt. A flipper moves in the same frame, also while a picture is being drawn. Only when the beam is about to overtake the colours is it drawn one frame later |
 | Physics | four steps a frame against a map of the table's surfaces, made from the same shapes that Blender renders |
 | Lamps | 18, switched on by changing the colour of their characters |
 | Music | worked out in advance, 16 bytes for each 1/50 second, so playing it takes about 2% of the time. Flippers and effects borrow two of its three voices |

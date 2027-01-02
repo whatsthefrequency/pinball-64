@@ -73,6 +73,20 @@ def test_both_flippers_and_shift_keys():
     g = Game(); g.keys = (RIGHT_SHIFT,); g.frames(4); assert (g["pose"], g.m[labels()["pose"] + 1]) == (0, 11)
 
 
+def test_the_colours_come_before_the_flippers_when_time_is_short():
+    """Both flippers moving while a new picture comes: the beam must not overtake the main program, which writes its colours"""
+    drawn = lambda: [g.m[labels()["last_pose"] + k] for k in (0, 1)]; wanted = lambda: [g.m[labels()["shown_of"] + g.m[labels()["pose"] + k]] for k in (0, 1)]
+    g = Game(); g.frames(60); rest = drawn(); pose = g["pose"]; assert rest == wanted()
+    g["painting"] = 1; g.m[0xD011] = 0x1B; g.m[0xD012] = 100                    # a lot has been copied: everything waits
+    g.frame(LEFT | RIGHT); assert g["owed"] and g["pose"] == pose
+    write = g.wr; placed = []; g.wr = lambda a, v: (a == 0xD007 and placed.append(v), write(a, v))
+    for line, times in ((100, 2), (150, 1)):                                   # the upper flippers are placed again with the ball, but not over the lower ones
+        placed.clear(); g["owed"] = 0; g.m[0xD012] = line; g.frame(LEFT | RIGHT); assert g["low_on"] == 1 and len(placed) == times
+    g["owed"] = 0; g.m[0xD012] = 252                                           # nothing has been copied: the game goes on, but the flippers are drawn later
+    g.frame(LEFT | RIGHT); assert g["owed"] and g["pose"] != pose and drawn() == rest != wanted()
+    g["owed"] = g["painting"] = 0; g.frame(LEFT | RIGHT); assert not g["owed"] and drawn() == wanted() != rest
+
+
 def test_when_you_press_decides_where_it_goes():
     def shot(t):
         b = physics.Ball(20, 190)

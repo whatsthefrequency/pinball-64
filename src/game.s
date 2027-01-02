@@ -73,6 +73,20 @@ in_lane:
         sta by+1
         rts
 
+.if NTSC                        ; in the pictures before this one the flippers are placed before the game: American frames are so short
+EARLY    = UP_PLACES            ; that the upper ones alone can be too late as well
+.else
+EARLY    = LOW_PLACES
+.endif
+.ifndef LATE_ALL
+LATE_ALL = 5 + 25 * NTSC
+.endif
+.ifndef LATE_UP                 ; (see in_time) four shapes to copy take about 100 lines, two 50
+LATE_UP  = 0
+.endif
+.ifndef LATE_LOW
+LATE_LOW = 50
+.endif
 game_frame:
         lda v_i
         cmp #NONE
@@ -86,9 +100,6 @@ game_frame:
         lda state               ; a game has just begun?
         bne gf_quiet
         jmp gf_on
-gf_quiet:
-        jsr shaking
-        jmp game_sound
 gf_game:
         lda glow                ; several balls: they come first, where they were at the end of the last frame, while the beam is
         beq :+                  ; below the picture
@@ -99,22 +110,45 @@ gf_game:
         jsr place_all
 :       lda low_on
         ora glow
-        beq gf_moved
-        jsr new_view            ; the camera has moved: the upper flippers have to be there before the beam, the ball can take longer than that
+        bne :+
+        lda omen                ; (its big letters are these sprites)
+        bne gf_moved
+        lda v_i                 ; low_on is still the last picture's: can the lower ones be seen now?
+        cmp #EARLY
+        bcs gf_moved
+:       jsr new_view            ; the camera has moved: the upper flippers have to be there before the beam, the ball can take longer than that
         beq :+
         jsr draw_up
+        jsr upper_flippers      ; (not after the lower ones' shapes: the beam may be there by then)
         jsr draw_low
+        jmp gf_moved
 :       jsr upper_flippers
 gf_moved:
-        lda glow                ; and if the main program still has colours to write, all the rest is done after them
+        lda painting            ; and if the main program still has colours to write, all the rest is done after them
         beq game_go
         lda omen
         bne game_go
-        lda painting
-        beq game_go
-        lda #OWED_ALL
+        lda glow
+        bne gf_owe
+        lda $d011               ; with one ball only if the flippers were moving, so that their shapes had to be copied: that takes
+        bmi game_go             ; so long that the beam would get to the colours first
+        lda $d012
+        cmp #LINE_FLIP
+        bcs game_go
+        cmp #LATE_ALL
+        bcc game_go
+        jsr map_title
+        jsr place_ball          ; where it was, but in this picture
+        ldx #LINE_LOW-4         ; (not over the lower flippers)
+        jsr above
+        bcc gf_owe
+        jsr upper_flippers
+gf_owe: lda #OWED_ALL
         sta owed
         rts
+gf_quiet:
+        jsr shaking
+        jmp game_sound
 game_go:
         jsr keys                ; (the title's bank, from here until the flippers are drawn: who maps another one puts it back)
         lda #0
@@ -218,13 +252,20 @@ gf_on:  jsr shaking
         sta last_jolt
         inc view_new
 :       jsr place_balls         ; the sprites at the top of the screen first: the beam is on its way
+        ldx #LATE_UP
+        jsr in_time
+        bcc :+
         jsr draw_up
+:
         ldx #LINE_LOW-4         ; not if the beam is at the lower ones: those are the same sprites. Then at the beginning of the next frame
         jsr above
         bcc :+
         jsr upper_flippers
-:       jsr draw_low
-        ldx #LINE_LOW-1         ; a very long frame: the interrupt at LINE_LOW was here before them. They begin after line 150
+:       ldx #LATE_LOW
+        jsr in_time
+        bcc :+
+        jsr draw_low
+:       ldx #LINE_LOW-1         ; a very long frame: the interrupt at LINE_LOW was here before them. They begin after line 150
         jsr above
         bcs :+
         jsr lower_flippers
@@ -248,14 +289,25 @@ new_view:
 :       sty view_new
         tya
         rts
+; C = 0: the main program still has colours to write, and the beam is below line X. The flippers were already placed in this
+; picture at the beginning of the frame, so their new positions can wait for the next: or the beam gets to the colours first
+in_time:
+        sec
+        lda painting
+        beq above_end
+        lda view_new
+        beq above_line
+        rts
 ; C = 0: the beam is below line X, and there are lower flippers in this picture
 above:  sec
         lda low_on
-        beq :+
+        beq above_end
+above_line:
         lda $d011
-        bmi :+
+        bmi above_end
         cpx $d012
-:       rts
+above_end:
+        rts
 game_rest:
         jsr map_title
         jsr camera
@@ -288,6 +340,7 @@ shaking:
 jolts:  .byte 0, 1, 0, 2, 0, 4, 1, 5, 2
 
 ; Its eyes burn when the camera has arrived
+.segment "TITLE"              ; (game_rest has mapped it)
 glare:  lda tilted
         bne :+
         lda state               ; or its mouth is full
@@ -314,6 +367,7 @@ glare:  lda tilted
         bpl :-
 @no:    rts
 burn:   .byte 9, 10, 15, 10
+.segment "CODE"
 
 ; ---------------------------------------------------------------------------
 keys:   jsr controls
